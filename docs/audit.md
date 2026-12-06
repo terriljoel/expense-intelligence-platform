@@ -153,7 +153,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
    script only.
 3. ✅ *3a done 2026-12-06: `/maintenance/reset` + preview (`tests/test_maintenance_reset.py`, mutation-checked). 3b done: `/recurring-expenses` (`tests/test_recurring_api.py`, mutation-checked). Shared fixture `isolated_household` lives in `tests/households.py`. 3c done: `/dashboard` and CSV (`tests/test_dashboard_api.py`, mutation-checked). 3d done: `/diagnostics/errors` and the unhandled-error handler (`tests/test_diagnostics_api.py`, mutation-checked).* **Characterization tests** over HTTP for `/maintenance/reset`, `/recurring-expenses`,
    `/dashboard` and `/diagnostics` (section 6). Do this before any refactor of those areas.
-4. **Add `.gitattributes`** (`* text=auto eol=lf`, keep `*.bat`/`*.cmd` as CRLF) to stop
+4. ✅ *Done 2026-12-07. The repo was already LF, so renormalizing changed no content. The 27 CRLF/mixed working-tree files now show as clean.* **Add `.gitattributes`** (`* text=auto eol=lf`, keep `*.bat`/`*.cmd` as CRLF) to stop
    the CRLF churn. Agree on a normalization commit first.
 
 ### Tier 1: dependency hygiene
