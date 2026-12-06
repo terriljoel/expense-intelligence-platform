@@ -107,7 +107,7 @@ concept-level duplicates below matter more:
 | S4 | Login | There is no rate limiting or lockout. Existing sessions are not rotated on login (`routes/auth.py:36-78`). | Medium |
 | S5 | Data reset | `POST /maintenance/reset` deletes household receipts, captures, income and audit events. It is admin-gated and needs a confirmation phrase. A global admin can run it on any household they are in, whatever their role. It has **no HTTP-level test**. | Medium |
 | S6 | Diagnostics | Full tracebacks (up to 16 KB) are kept in memory and returned to owners. Global admins see every household's errors (`services/diagnostics.py`). | Low–Medium |
-| S7 | Scoping | Product and alias `session.get` calls (`services/product.py:94,113`, `product_intelligence/orchestration.py:298`) have **unverified** household scoping. | Unknown |
+| S7 | Scoping | Product and alias `session.get` calls (`services/product.py:94,113`, `product_intelligence/orchestration.py:298`). **Verified 2026-12-07: safe.** Non-deferrable composite FKs `(product_id, household_id) → products(id, household_id)` on receipt_items, product_aliases, product_evidence, knowledge_documents and knowledge_facts make cross-household links impossible, and orchestration also checks explicitly. Pinned by `tests/test_product_scoping.py`. | None |
 | S8 | Unauthenticated endpoint | `GET /receipt-captures/upload-policy` exposes only size limits. | Low |
 
 Positives (verified):
@@ -166,7 +166,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 7. ⏸ *Deferred 2026-12-07: S2 re-assessed as Low. Production runs on the default `*.azurewebsites.net` domain behind App Service's TLS front end, and the app relies on `X-Forwarded-Proto` there. A change risks breaking production logins for little gain. Revisit only with captured production request headers.* CSRF: only honour `X-Forwarded-*` when a trusted-proxy setting is enabled (S2).
 8. Confirm the production `SESSION_COOKIE_SECURE=true`. Consider making `true` the default with a dev override (S3).
 9. Add login rate limiting or lockout, and rotate the session on login (S4). Needs a spec.
-10. Verify household scoping for the product and alias lookups (S7). Test first.
+10. ✅ *Done 2026-12-07: verified safe by DB constraints and pinned by tests; no code change needed.* Verify household scoping for the product and alias lookups (S7). Test first.
 11. `maintenance` reset: remove the explicit `commit()` (P3), or document why it is needed. Decide whether a global admin without owner role may reset (S5).
 
 11b. ✅ *Done 2026-12-07 (test written first and seen failing).* Fix F1: compute the dashboard's default period per request, e.g. `year: int | None = None`, resolved inside the handler. Test it with a frozen or injected date.
