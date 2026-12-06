@@ -102,7 +102,7 @@ concept-level duplicates below matter more:
 | # | Area | Finding | Severity |
 |---|---|---|---|
 | S1 | Tests vs real data | `Settings` always loads `<repo>/.env` (`core/config.py:72`). Running `pytest` locally uses whatever `DATABASE_URL` is in `.env`, and the tests write and seed data. If `.env` ever points at Neon or production, the test run writes there. | **High** |
-| S2 | CSRF origin check | It trusts the client-supplied `X-Forwarded-Host` and `X-Forwarded-Proto` headers (`api/dependencies.py:47-50`). An attacker can set them to match a forged `Origin`. | Medium |
+| S2 | CSRF origin check | It trusts the client-supplied `X-Forwarded-Host` and `X-Forwarded-Proto` headers (`api/dependencies.py:47-50`). **Re-assessed 2026-12-07: not exploitable.** Cookies are SameSite=strict, `Sec-Fetch-Site: cross-site` is rejected first, and a cross-origin page cannot make a victim's browser send custom headers without a CORS preflight, which this app does not allow. | Low (hardening) |
 | S3 | Cookie security | `session_cookie_secure` defaults to `False` (`core/config.py:21`). The prod value is unverified. | Medium (config) |
 | S4 | Login | There is no rate limiting or lockout. Existing sessions are not rotated on login (`routes/auth.py:36-78`). | Medium |
 | S5 | Data reset | `POST /maintenance/reset` deletes household receipts, captures, income and audit events. It is admin-gated and needs a confirmation phrase. A global admin can run it on any household they are in, whatever their role. It has **no HTTP-level test**. | Medium |
@@ -163,7 +163,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 6. ✅ *Done 2026-12-07: `python-docx==1.2.0` is in `requirements-dev.txt`.* Declare `python-docx` for `build_status_doc.py`, or move that script out of the repo (D3).
 
 ### Tier 2: risk fixes `[risk]`
-7. CSRF: only honour `X-Forwarded-*` when a trusted-proxy setting is enabled (S2).
+7. ⏸ *Deferred 2026-12-07: S2 re-assessed as Low. Production runs on the default `*.azurewebsites.net` domain behind App Service's TLS front end, and the app relies on `X-Forwarded-Proto` there. A change risks breaking production logins for little gain. Revisit only with captured production request headers.* CSRF: only honour `X-Forwarded-*` when a trusted-proxy setting is enabled (S2).
 8. Confirm the production `SESSION_COOKIE_SECURE=true`. Consider making `true` the default with a dev override (S3).
 9. Add login rate limiting or lockout, and rotate the session on login (S4). Needs a spec.
 10. Verify household scoping for the product and alias lookups (S7). Test first.
