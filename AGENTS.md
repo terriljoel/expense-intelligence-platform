@@ -1,0 +1,59 @@
+# AGENTS.md: Expense Intelligence Platform
+
+## Project
+- Purpose: a household income and expense tracker. It captures receipts with OCR, keeps a review/approval workflow, reconciles payments, and adds product intelligence.
+- Current behaviour spec: `specs/current/spec.md` (not written yet; see `docs/audit.md`).
+- Baseline and audit: `docs/baseline.md`, `docs/audit.md`. Do not regress against the baseline.
+
+## Stack (pinned)
+- Python 3.11 (Dockerfile and CI). The local env is conda `expense-intelligence`, created from conda-forge.
+- FastAPI 0.139.2 · SQLAlchemy 2.0.51 · Alembic 1.18.5 · psycopg 3.3.4 · pydantic-settings 2.14.2 · PostgreSQL 16
+- Packages: pip with `apps/api/requirements.txt`. Direct deps are pinned, but there is **no lockfile yet**, and `langgraph` is a range.
+- Frontend: plain JS and CSS in `apps/api/app/static`. There is no Node toolchain.
+
+## Commands (run from `apps/api`, inside `conda activate expense-intelligence`)
+- Install: `python -m pip install -r requirements.txt`
+- Tests: `python -m pytest -q`. Requires Postgres with `alembic upgrade head` and `python -m app.db.seed` already applied. See the warning under Gotchas.
+- One file: `python -m pytest -q tests/test_receipts.py`
+- Lint: `python -m ruff check .` (in CI)
+- Format check: `python -m ruff format --check .` (not in CI; 51 files are currently unformatted)
+- Typecheck: `python -m mypy app` (not in CI; 77 errors in the baseline)
+- Duplicate check: `pylint --disable=all --enable=duplicate-code --min-similarity-lines=6 app` (pylint is not a project dependency; install it in a throwaway env)
+- Migrations: `python -m alembic upgrade head`. Add new revisions in `alembic/versions/` only.
+- Run: `python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000`
+
+## Architecture
+- `app/api/routes/`: thin HTTP layer. It maps service exceptions to `HTTPException`.
+- `app/services/`: business logic and all DB access. New DB access goes here, not in routes.
+- `app/models/` (SQLAlchemy) · `app/schemas/` (Pydantic) · `app/core/config.py` (the single `Settings`)
+- `app/product_intelligence/`: providers, rankers, LangGraph orchestration. Its HTTP goes through `product_intelligence/http.py` (urllib).
+- `app/integrations/azure/`: Blob storage and Document Intelligence.
+
+## Preferred helpers (use these; do not add another)
+- Owner/admin authorization: `require_household_admin` in `app/api/dependencies.py`. Do **not** copy `_payment_scope` (receipts) or `_visible_user_id` (payment_methods).
+- Current user and household: `get_current_principal` → `CurrentPrincipal`.
+- Text normalization: `app/services/text_normalization.normalize_text`.
+- Token hashing and password hashing: `app/services/auth.py`.
+- Audit trail: `record_audit_event`, as used in `app/services/receipt.py`.
+- Not-found errors: raise the exception defined in the owning service module. Duplicates in `services/receipt.py` and `services/product.py` are deprecated.
+
+## Conventions
+- Transactions: one per request (`db/session.py`). Services `flush()`; they never `commit()`. The commit in `services/maintenance.py` is a known exception and must not be copied.
+- Routes are sync `def`. Do not add `async def` handlers that call the sync session.
+- Errors: typed service exceptions, not bare `LookupError` (as `recurring` does).
+- Money is `Decimal`, rounded to 0.01. There is no shared helper yet (audit X6).
+
+## Dependencies
+- Prefer the stdlib or existing deps. A new dependency must be verified on PyPI, pinned to an exact version, and explained to the user.
+- `httpx2` is intentional: the Starlette TestClient backend, verified.
+
+## Gotchas
+- **`Settings` reads `<repo>/.env`, but tests do not.** `tests/conftest.py` calls `tests/db_guard.py` before any app import. The guard turns off `.env` loading and refuses to run unless the exported `DATABASE_URL` names a database containing `test`. Keep the guard first in conftest. The app's CLI tools (`alembic`, `app.db.seed`) still read `.env`.
+- `database/migrations/*.sql` is historical: Alembic 001 executes `001_initial_schema.sql`. Do not edit it.
+- Files sync via Nextcloud from Windows, and there is no `.gitattributes`, so CRLF-only diffs are noise. Check with `git diff --ignore-cr-at-eol`.
+- OCR via Tesseract needs the system binary (`TESSERACT_COMMAND`). Azure OCR needs the endpoint and key in `.env`.
+- CI deploys `main` and tags straight to Azure and runs Neon migrations. Pushing to `main` is a production action.
+
+## Definition of done
+- ruff check passes; pytest is green with Postgres; no new mypy errors in touched files versus `docs/baseline.md`.
+- Acceptance criteria are ticked in the spec. No out-of-scope changes; follow-ups go to `docs/audit.md`.

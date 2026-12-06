@@ -1,0 +1,189 @@
+# Phase 0 audit
+
+Recorded: 2026-12-06 · Commit `81f7701` · Read-only: no code was changed.
+Paths are relative to `apps/api/` unless they start with the repo root.
+Checks and results are in `docs/baseline.md`.
+
+## Map
+
+- **Stack:**
+  - Python 3.11 (Dockerfile, CI)
+  - FastAPI 0.139.2, SQLAlchemy 2.0.51, Alembic 1.18.5, psycopg 3.3.4, pydantic-settings 2.14.2
+  - PostgreSQL 16
+  - A vanilla-JS frontend served by FastAPI: `app/static/app.js` (1,123 lines) and `app/static/js/product-intelligence.js`
+- **Layout:**
+  - `app/api/routes` holds 13 routers with about 70 endpoints.
+  - Business logic is in `app/services`.
+  - ORM models are in `app/models`.
+  - Pydantic schemas are in `app/schemas`.
+  - `app/product_intelligence` holds the providers (Open Food Facts, Search-a-licious, Tavily), rankers and a LangGraph orchestration.
+  - `app/integrations/azure` holds Blob storage and Document Intelligence.
+- **Entry point:** `app.main:app`. Each request gets one transaction via `SessionLocal.begin()` (`app/db/session.py:27`).
+- **CI** (`.github/workflows/pipeline.yml`) runs, in order:
+  1. `ruff check`
+  2. `alembic upgrade head` against Postgres 16
+  3. the seed
+  4. `pytest`
+  5. a migration head check
+  6. `docker build`
+  7. on `main` and on tags: push to ACR, run Neon migrations, deploy to an Azure Web App
+- **No** AGENTS.md, CLAUDE.md, spec, lockfile, or `.gitattributes`.
+
+## 1. Dependencies
+
+| # | Finding | Evidence |
+|---|---|---|
+| D1 | No lockfile. Only direct dependencies are pinned, so transitive versions drift between CI runs. | `requirements.txt` only (88 packages are installed from 18 lines) |
+| D2 | `langgraph>=1.0,<2.0` is the only unpinned dependency. It resolved to 1.2.25 today. | `requirements.txt` |
+| D3 | `python-docx` is imported but not declared. It is only used by the root script `build_status_doc.py`. | `build_status_doc.py` |
+| D4 | Runtime and dev/test deps are mixed in one file, so pytest, ruff and mypy ship in the production image. | `requirements.txt`, `Dockerfile` |
+| D5 | `httpx2==2.7.0` was checked and is **legitimate**: `pydantic/httpx2` on PyPI, and Starlette's `full` extra lists `httpx2>=2.0.0`. Not a slopsquat. | PyPI JSON |
+| D6 | Tesseract is a required system binary that is not in the Dockerfile. In the container, OCR depends on `OCR_PROVIDER=azure`. *(Unverified whether prod uses tesseract.)* | `services/receipt_capture.py:77`, `Dockerfile` |
+
+## 2. Duplication
+
+The clone detector (pylint duplicate-code, 6+ lines) found 16 blocks. They are mainly
+model column boilerplate (low value) plus the two Open Food Facts providers. The
+concept-level duplicates below matter more:
+
+| # | Concept | Implementations | Preferred |
+|---|---|---|---|
+| X1 | Owner-or-global-admin rule | `api/dependencies.py:87`, `routes/receipts.py:77`, `routes/payment_methods.py:27` | `dependencies.py` |
+| X2 | Not-found exceptions defined twice | `MerchantNotFoundError`: `services/merchant.py:15` and `services/receipt.py:33`. `ReceiptItemNotFoundError`: `services/product.py:19` and `services/receipt.py:49`. `CaptureNotFoundError` (`receipt_capture.py:47`) vs `ReceiptCaptureNotFoundError` (`receipt.py:73`) | the owning module (merchant / receipt / receipt_capture) |
+| X3 | SHA-256 token hashing | `services/auth.py:47`, `services/invitation.py:31` | `services/auth.py` |
+| X4 | Text normalization | `services/text_normalization.normalize_text`, `merchant.normalize_merchant_name` / `normalize_merchant_address` (identical bodies), `duplicate_receipt.normalize_receipt_number` | `text_normalization` |
+| X5 | Validators | email validator: `schemas/auth.py:13` and `schemas/invitation.py:14`. Currency validator: `schemas/auth.py:44` and `schemas/household.py:37` | (none yet) |
+| X6 | Money rounding | `dashboard._money` vs inline `quantize(Decimal("0.01"))` in `receipt.py:948`, `receipt_capture.py:161`, `azure/document_intelligence.py:134,200` | (none yet) |
+| X7 | Password hasher instances | `services/auth.py:23`, `db/set_owner_password.py:14`, admin reset hashing inside `routes/invitations.py:203` | `services/auth.py` |
+| X8 | Building `AuthenticatedUserResponse` | `routes/auth.py:114-122` and `:209-217` | — |
+
+## 3. Inconsistent patterns
+
+- **P1 Data access in routes.** These routes bypass the service layer:
+  - `routes/recurring.py:59-64`: a delete that returns 204 even when nothing was found.
+  - `routes/invitations.py:186-205`: password reset and session deletion.
+  - `routes/invitations.py:372`.
+  - `routes/receipts.py:130`.
+
+  **Preferred:** service functions, which most routes use.
+- **P2 Error style.** Routes usually map typed service exceptions to `HTTPException`.
+  `recurring` uses a bare `LookupError` instead (`services/recurring.py:36`).
+  **Preferred:** typed exceptions.
+- **P3 Explicit commit.** `services/maintenance.py:198` calls `session.commit()` inside
+  the per-request `SessionLocal.begin()`. It is the only commit in `app/`. Everything
+  else uses `flush()`.
+- **P4 Async/sync mix.**
+  - Two `async def` routes run sync DB and CPU work on the event loop: `routes/receipt_captures.py:74`, `routes/products.py:314`.
+  - All other routes are sync.
+- **P5 Audit coverage.** Only receipts write audit events. Income, payment methods, household and maintenance changes are not audited. *(This may be intended. It is an open question.)*
+- **P6 Formatting.** 51 of 143 files are not `ruff format` clean, and CI does not enforce it.
+- **P7 Two migration trees.**
+  - `database/migrations/*.sql` stops at 016.
+  - Alembic `alembic/versions` goes up to 022.
+  - Alembic 001 executes `001_initial_schema.sql`.
+  - `database/README.md` and the docs still show applying the SQL by hand.
+
+## 4. Dead, stale or stray artefacts
+
+- `DashboardMetric` (`schemas/dashboard.py:6`) is never referenced.
+- `_alias_similarity` (`services/product.py:190`) is used only by a test.
+- No TODO/FIXME/NotImplemented markers. No mock data in production paths.
+- Repo root:
+  - `docker-compose-old.yml` and `.env copy` are gitignored leftovers.
+  - `activate_venv.bat` is tracked **and** gitignored.
+  - A draw.io temp file `diagrams/.$expense-intelligence-multi-user.drawio.dtmp` is tracked.
+  - `rendered_status_doc/` and `build_status_doc.py` are tooling with an undeclared dependency.
+- Docs: `CODE_SIMPLIFICATION_PLAN.md` repeats its own content twice and has a stale
+  baseline. `VERTICAL_SLICE_API_GUIDE.previous.md` matches the ignore rule `docs/*.previous.md`.
+- No `.gitattributes`: a Windows/Nextcloud sync shows 26 files as modified, with only CRLF changes.
+
+## 5. Risk areas
+
+| # | Area | Finding | Severity |
+|---|---|---|---|
+| S1 | Tests vs real data | `Settings` always loads `<repo>/.env` (`core/config.py:72`). Running `pytest` locally uses whatever `DATABASE_URL` is in `.env`, and the tests write and seed data. If `.env` ever points at Neon or production, the test run writes there. | **High** |
+| S2 | CSRF origin check | It trusts the client-supplied `X-Forwarded-Host` and `X-Forwarded-Proto` headers (`api/dependencies.py:47-50`). An attacker can set them to match a forged `Origin`. | Medium |
+| S3 | Cookie security | `session_cookie_secure` defaults to `False` (`core/config.py:21`). The prod value is unverified. | Medium (config) |
+| S4 | Login | There is no rate limiting or lockout. Existing sessions are not rotated on login (`routes/auth.py:36-78`). | Medium |
+| S5 | Data reset | `POST /maintenance/reset` deletes household receipts, captures, income and audit events. It is admin-gated and needs a confirmation phrase. A global admin can run it on any household they are in, whatever their role. It has **no HTTP-level test**. | Medium |
+| S6 | Diagnostics | Full tracebacks (up to 16 KB) are kept in memory and returned to owners. Global admins see every household's errors (`services/diagnostics.py`). | Low–Medium |
+| S7 | Scoping | Product and alias `session.get` calls (`services/product.py:94,113`, `product_intelligence/orchestration.py:298`) have **unverified** household scoping. | Unknown |
+| S8 | Unauthenticated endpoint | `GET /receipt-captures/upload-policy` exposes only size limits. | Low |
+
+Positives (verified):
+- Session tokens are hashed, and login uses a dummy hash so unknown users take the same time.
+- Cookies are HttpOnly with SameSite=strict.
+- Uploads are checked for size and magic bytes.
+- There is no dev-auth bypass in request paths.
+- No hard-coded secrets were found.
+
+## 6. Test coverage gaps
+
+No test calls these endpoint prefixes over HTTP. Some have service-level unit tests
+only:
+- `/dashboard`
+- `/diagnostics`
+- `/maintenance` (destructive reset)
+- `/recurring-expenses`
+- product-intelligence orchestration beyond 1 file
+
+Also:
+- The frontend JS has no tests.
+- mypy is not in CI.
+- The DB-backed half of the suite (61 tests) runs only in CI.
+
+---
+
+# Cleanup plan (proposed — awaiting approval and ordering)
+
+Each task is one Phase B loop: small, independent, and followed by the full checks.
+`[risk]` marks behaviour or security changes, which need explicit approval.
+
+### Tier 0: safety nets first
+1. ✅ *Done 2026-12-06 (`tests/db_guard.py`, `tests/test_db_guard.py`, `tests/conftest.py`).* **Isolate tests from `.env` (S1).** `tests/conftest.py` should refuse to run unless
+   `DATABASE_URL` looks like a test DB, or an `env_file` override is used for tests. ~1 file.
+2. **Local DB-backed test run.** Document one command for macOS/conda, using conda-forge
+   `postgresql` or Docker. Record the full baseline and compare it with CI. Docs and
+   script only.
+3. **Characterization tests** over HTTP for `/maintenance/reset`, `/recurring-expenses`,
+   `/dashboard` and `/diagnostics` (section 6). Do this before any refactor of those areas.
+4. **Add `.gitattributes`** (`* text=auto eol=lf`, keep `*.bat`/`*.cmd` as CRLF) to stop
+   the CRLF churn. Agree on a normalization commit first.
+
+### Tier 1: dependency hygiene
+5. Pin `langgraph` exactly (D2). Split `requirements.txt` into runtime and dev files so test
+   tools stay out of the image (D4). Add a lockfile, e.g. `pip-compile` or `uv pip compile`
+   (D1). Lockfile tooling needs your choice.
+6. Declare `python-docx` for `build_status_doc.py`, or move that script out of the repo (D3).
+
+### Tier 2: risk fixes `[risk]`
+7. CSRF: only honour `X-Forwarded-*` when a trusted-proxy setting is enabled (S2).
+8. Confirm the production `SESSION_COOKIE_SECURE=true`. Consider making `true` the default with a dev override (S3).
+9. Add login rate limiting or lockout, and rotate the session on login (S4). Needs a spec.
+10. Verify household scoping for the product and alias lookups (S7). Test first.
+11. `maintenance` reset: remove the explicit `commit()` (P3), or document why it is needed. Decide whether a global admin without owner role may reset (S5).
+
+### Tier 3: de-duplication (behaviour-neutral)
+12. Use `dependencies.py`'s owner/admin predicate in receipts and payment_methods (X1).
+13. Remove the duplicate not-found exception classes (X2).
+14. Share the token-hash helper (X3) and the password hasher (X7). Move the admin password reset into a service (P1).
+15. Shared email/currency validators (X5). One money-rounding helper (X6).
+16. Merchant normalization reuses `text_normalization` (X4).
+17. Move route-level DB access in recurring and invitations into services, and use typed exceptions (P1, P2).
+
+### Tier 4: tooling and tidying
+18. Bring mypy to zero, file by file, starting with `dashboard.py` (29 errors). Then add mypy to CI.
+19. Run `ruff format` once in its own commit. Then add `ruff format --check` to CI.
+20. Remove `DashboardMetric`. Untrack `activate_venv.bat` and the draw.io temp file. Delete the duplicated half of `CODE_SIMPLIFICATION_PLAN.md`.
+21. Reconcile the two migration trees: make `database/migrations` read-only history, and update the docs to say "Alembic only" (P7).
+
+### Decisions (user, 2026-12-06)
+- The plan order is approved. Start with task 1.
+- Local DB-backed tests (task 2) will use **Docker**. Docker Desktop is not installed on the dev Mac yet.
+- P5: audit only receipts, as today. **Keep as is.** This is not a cleanup item.
+- D6: production OCR is **Azure Document Intelligence**. Tesseract does not need to be in the image.
+- Lockfile tool: **conda**. Still open for task 5: the Docker image installs with pip from
+  `requirements.txt`, so we must agree how the conda lock relates to the image.
+
+### Still open
+- Should the async routes (P4) stay async?
