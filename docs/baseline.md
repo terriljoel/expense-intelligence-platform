@@ -56,4 +56,6 @@ This run used the same steps as CI, against a throwaway `postgres:16-alpine` con
 | `alembic current --check-heads` | `022_recurring_frequencies (head)` |
 | `docker build -f apps/api/Dockerfile .` | OK. The image is **1.16 GB** (see audit D4). |
 
+After Tier 0 tasks 1–3 (2026-12-07): `bash scripts/test-local.sh` gives **151 passed**. The new tests are the guard and the characterization tests for reset, recurring, dashboard and diagnostics. Ruff is clean, migrations are at head, and the image builds.
+
 `docs/CODE_SIMPLIFICATION_PLAN.md` claims "Pytest: 111 passing". That number is stale.
