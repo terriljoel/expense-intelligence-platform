@@ -1,5 +1,5 @@
 from app.models.audit_event import AuditEvent
-from app.models.auth import AuthSession, UserCredential
+from app.models.auth import AuthSession, LoginFailure, UserCredential
 from app.models.household import Household, HouseholdMember
 from app.models.income import IncomeEntry
 from app.models.invitation import HouseholdInvitation
@@ -24,6 +24,7 @@ __all__ = [
     "HouseholdMember",
     "IncomeEntry",
     "HouseholdInvitation",
+    "LoginFailure",
     "Merchant",
     "KnowledgeDocument",
     "KnowledgeFact",

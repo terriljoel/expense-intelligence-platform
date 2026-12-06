@@ -225,3 +225,50 @@ def test_session_cookie_is_not_secure_over_plain_http_by_default(
     )
     assert login.status_code == 200
     assert "Secure" not in login.headers["set-cookie"]
+
+
+def _fail_login(client: TestClient, email: str, times: int) -> list[int]:
+    return [
+        client.post(
+            "/auth/login", json={"email": email, "password": "wrong-password"}
+        ).status_code
+        for _ in range(times)
+    ]
+
+
+def test_login_locks_after_ten_failures_even_with_correct_password(
+    auth_client: TestClient,
+) -> None:
+    # Task 9: 10 failed logins within 15 minutes lock that email.
+    assert _fail_login(auth_client, TEST_EMAIL, 10) == [401] * 10
+
+    locked = auth_client.post(
+        "/auth/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD}
+    )
+
+    assert locked.status_code == 429
+    assert locked.json() == {
+        "detail": "Too many failed login attempts. Try again later."
+    }
+    assert 0 < int(locked.headers["retry-after"]) <= 15 * 60
+    assert "set-cookie" not in locked.headers
+
+
+def test_unknown_emails_lock_the_same_way(auth_client: TestClient) -> None:
+    # Same responses for unknown emails, so the lock reveals no accounts.
+    assert _fail_login(auth_client, "nobody@example.test", 10) == [401] * 10
+    assert _fail_login(auth_client, "nobody@example.test", 1) == [429]
+
+
+def test_successful_login_clears_the_failure_count(auth_client: TestClient) -> None:
+    assert _fail_login(auth_client, TEST_EMAIL, 9) == [401] * 9
+    first = auth_client.post(
+        "/auth/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD}
+    )
+    assert first.status_code == 200
+
+    assert _fail_login(auth_client, TEST_EMAIL, 9) == [401] * 9
+    second = auth_client.post(
+        "/auth/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD}
+    )
+    assert second.status_code == 200

@@ -10,6 +10,7 @@ from app.models import (
     IncomeEntry,
     KnowledgeDocument,
     KnowledgeFact,
+    LoginFailure,
     Merchant,
     PaymentMethod,
     Product,
@@ -49,6 +50,7 @@ def test_all_expected_tables_are_registered() -> None:
         "knowledge_facts",
         "auth_sessions",
         "user_credentials",
+        "login_failures",
     }
 
     assert set(Base.metadata.tables) == expected_tables
@@ -69,6 +71,7 @@ def test_models_use_expected_table_names() -> None:
         IncomeEntry,
         KnowledgeDocument,
         KnowledgeFact,
+        LoginFailure,
         Merchant,
         PaymentMethod,
         Product,

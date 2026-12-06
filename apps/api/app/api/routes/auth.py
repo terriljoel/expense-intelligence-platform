@@ -1,6 +1,8 @@
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -21,10 +23,14 @@ from app.services.auth import (
     SESSION_COOKIE_NAME,
     HouseholdAccessError,
     InvalidCredentialsError,
+    LoginLockedError,
     authenticate_password,
+    clear_login_failures,
     create_household,
     create_auth_session,
+    ensure_login_allowed,
     list_user_households,
+    record_login_failure,
     resolve_auth_session,
     revoke_auth_session,
     switch_auth_session_household,
@@ -41,19 +47,38 @@ def login(
     response: Response,
     session: Session = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
-) -> AuthenticatedUserResponse:
+) -> AuthenticatedUserResponse | JSONResponse:
     reject_cross_site_request(request)
+    now = datetime.now(UTC)
+    try:
+        ensure_login_allowed(
+            session,
+            email=payload.email,
+            now=now,
+            max_failures=settings.login_max_failures,
+            window=timedelta(minutes=settings.login_lockout_minutes),
+        )
+    except LoginLockedError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            content={"detail": "Too many failed login attempts. Try again later."},
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        )
     try:
         user, membership = authenticate_password(
             session,
             email=payload.email,
             password=payload.password,
         )
-    except InvalidCredentialsError as exc:
-        raise HTTPException(
+    except InvalidCredentialsError:
+        # Return rather than raise: an exception would roll back the request
+        # transaction and discard the recorded failure.
+        record_login_failure(session, email=payload.email, now=now)
+        return JSONResponse(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-        ) from exc
+            content={"detail": "Invalid email or password"},
+        )
+    clear_login_failures(session, email=payload.email)
     token, auth_session = create_auth_session(
         session,
         user=user,
