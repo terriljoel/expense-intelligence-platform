@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # macOS/Linux equivalent of scripts/test-local.cmd: run the CI checks locally
 # against a throwaway PostgreSQL 16 container.
-# Usage (from anywhere):  conda activate expense-intelligence && scripts/test-local.sh
+# Usage (from anywhere):  conda activate expense-intelligence && bash scripts/test-local.sh
 set -euo pipefail
 
 TEST_CONTAINER="expense-intelligence-ci"
