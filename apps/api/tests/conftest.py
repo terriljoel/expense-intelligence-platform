@@ -18,6 +18,7 @@ from app.db.seed import DEV_AUTH_SUBJECT, DEV_HOUSEHOLD_NAME  # noqa: E402
 from app.db.session import get_db_session  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Household, HouseholdMember, User  # noqa: E402
+from tests.households import isolated_household  # noqa: E402, F401
 
 
 def get_test_principal(

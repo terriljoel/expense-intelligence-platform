@@ -39,6 +39,7 @@
 - Not-found errors: raise the exception defined in the owning service module. Duplicates in `services/receipt.py` and `services/product.py` are deprecated.
 
 ## Conventions
+- Tests that create, change or delete data use the `isolated_household` fixture (`tests/households.py`): a new household in a rolled-back transaction, with `act_as(role)` to switch the principal. Don't write another fixture like it.
 - Transactions: one per request (`db/session.py`). Services `flush()`; they never `commit()`. The commit in `services/maintenance.py` is a known exception and must not be copied.
 - Routes are sync `def`. Do not add `async def` handlers that call the sync session.
 - Errors: typed service exceptions, not bare `LookupError` (as `recurring` does).
