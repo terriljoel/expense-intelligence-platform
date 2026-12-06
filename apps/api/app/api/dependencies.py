@@ -29,6 +29,16 @@ def get_receipt_image_storage(
     return build_receipt_image_storage(settings)
 
 
+def request_scheme(request: Request) -> str:
+    """Scheme the client used; honours X-Forwarded-Proto from the TLS front end."""
+    return request.headers.get("x-forwarded-proto") or request.url.scheme
+
+
+def session_cookie_secure(request: Request, settings: Settings) -> bool:
+    """Mark the session cookie Secure when configured or when served over https."""
+    return settings.session_cookie_secure or request_scheme(request) == "https"
+
+
 def reject_cross_site_request(request: Request) -> None:
     """Reject browser state changes that originate outside this application."""
 
@@ -45,9 +55,8 @@ def reject_cross_site_request(request: Request) -> None:
         source = f"{parts.scheme}://{parts.netloc}"
     if source is not None:
         forwarded_host = request.headers.get("x-forwarded-host")
-        forwarded_proto = request.headers.get("x-forwarded-proto")
         host = forwarded_host or request.headers.get("host", "")
-        scheme = forwarded_proto or request.url.scheme
+        scheme = request_scheme(request)
         target = f"{scheme}://{host}"
         if source.rstrip("/") != target.rstrip("/"):
             raise HTTPException(

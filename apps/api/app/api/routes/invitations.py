@@ -10,6 +10,7 @@ from app.api.dependencies import (
     reject_cross_site_request,
     require_global_admin,
     require_household_admin,
+    session_cookie_secure,
 )
 from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
@@ -249,6 +250,7 @@ def delete_household_member(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def post_leave_household(
+    request: Request,
     response: Response,
     principal: CurrentPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
@@ -268,7 +270,7 @@ def post_leave_household(
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
-        secure=settings.session_cookie_secure,
+        secure=session_cookie_secure(request, settings),
         httponly=True,
         samesite="strict",
     )

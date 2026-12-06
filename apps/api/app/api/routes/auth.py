@@ -7,6 +7,7 @@ from app.api.dependencies import (
     CurrentPrincipal,
     get_current_principal,
     reject_cross_site_request,
+    session_cookie_secure,
 )
 from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
@@ -63,7 +64,7 @@ def login(
         key=SESSION_COOKIE_NAME,
         value=token,
         path="/",
-        secure=settings.session_cookie_secure,
+        secure=session_cookie_secure(request, settings),
         httponly=True,
         samesite="strict",
     )
@@ -92,7 +93,7 @@ def logout(
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
-        secure=settings.session_cookie_secure,
+        secure=session_cookie_secure(request, settings),
         httponly=True,
         samesite="strict",
     )
