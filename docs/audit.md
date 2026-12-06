@@ -117,6 +117,12 @@ Positives (verified):
 - There is no dev-auth bypass in request paths.
 - No hard-coded secrets were found.
 
+## 5b. Bugs found during task 3
+
+| # | Finding | Evidence | Severity |
+|---|---|---|---|
+| F1 | The `/dashboard` and `/dashboard/export.csv` default `year`/`month` are computed **once, when the module is imported** (`Query(default=date.today().year)`). A server that runs into a new month keeps showing the previous month by default until it restarts. | `api/routes/dashboard.py:18-19,30-31` | Medium (wrong data shown) |
+
 ## 6. Test coverage gaps
 
 No test calls these endpoint prefixes over HTTP. Some have service-level unit tests
@@ -145,7 +151,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 2. ✅ *Done 2026-12-06 (`scripts/test-local.sh`).* **Local DB-backed test run.** Document one command for macOS/conda, using conda-forge
    `postgresql` or Docker. Record the full baseline and compare it with CI. Docs and
    script only.
-3. 🟡 *3a done 2026-12-06: `/maintenance/reset` + preview (`tests/test_maintenance_reset.py`, mutation-checked). 3b done: `/recurring-expenses` (`tests/test_recurring_api.py`, mutation-checked). Shared fixture `isolated_household` lives in `tests/households.py`. Still to do: 3c dashboard, 3d diagnostics.* **Characterization tests** over HTTP for `/maintenance/reset`, `/recurring-expenses`,
+3. 🟡 *3a done 2026-12-06: `/maintenance/reset` + preview (`tests/test_maintenance_reset.py`, mutation-checked). 3b done: `/recurring-expenses` (`tests/test_recurring_api.py`, mutation-checked). Shared fixture `isolated_household` lives in `tests/households.py`. 3c done: `/dashboard` and CSV (`tests/test_dashboard_api.py`, mutation-checked). Still to do: 3d diagnostics.* **Characterization tests** over HTTP for `/maintenance/reset`, `/recurring-expenses`,
    `/dashboard` and `/diagnostics` (section 6). Do this before any refactor of those areas.
 4. **Add `.gitattributes`** (`* text=auto eol=lf`, keep `*.bat`/`*.cmd` as CRLF) to stop
    the CRLF churn. Agree on a normalization commit first.
@@ -162,6 +168,8 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 9. Add login rate limiting or lockout, and rotate the session on login (S4). Needs a spec.
 10. Verify household scoping for the product and alias lookups (S7). Test first.
 11. `maintenance` reset: remove the explicit `commit()` (P3), or document why it is needed. Decide whether a global admin without owner role may reset (S5).
+
+11b. `[risk]` Fix F1: compute the dashboard's default period per request, e.g. `year: int | None = None`, resolved inside the handler. Test it with a frozen or injected date.
 
 ### Tier 3: de-duplication (behaviour-neutral)
 12. Use `dependencies.py`'s owner/admin predicate in receipts and payment_methods (X1).
