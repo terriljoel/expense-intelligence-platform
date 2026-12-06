@@ -13,6 +13,7 @@
 
 ## Commands (run from `apps/api`, inside `conda activate expense-intelligence`)
 - Install: `python -m pip install -r requirements.txt`
+- **All CI checks locally (Docker):** `scripts/test-local.sh` from the repo root, run inside the conda env. It uses a throwaway Postgres on port 54329 and runs migrate, seed, ruff, pytest, the head check and the image build.
 - Tests: `python -m pytest -q`. Requires Postgres with `alembic upgrade head` and `python -m app.db.seed` already applied. See the warning under Gotchas.
 - One file: `python -m pytest -q tests/test_receipts.py`
 - Lint: `python -m ruff check .` (in CI)

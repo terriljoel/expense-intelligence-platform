@@ -142,7 +142,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 ### Tier 0: safety nets first
 1. ✅ *Done 2026-12-06 (`tests/db_guard.py`, `tests/test_db_guard.py`, `tests/conftest.py`).* **Isolate tests from `.env` (S1).** `tests/conftest.py` should refuse to run unless
    `DATABASE_URL` looks like a test DB, or an `env_file` override is used for tests. ~1 file.
-2. **Local DB-backed test run.** Document one command for macOS/conda, using conda-forge
+2. ✅ *Done 2026-12-06 (`scripts/test-local.sh`).* **Local DB-backed test run.** Document one command for macOS/conda, using conda-forge
    `postgresql` or Docker. Record the full baseline and compare it with CI. Docs and
    script only.
 3. **Characterization tests** over HTTP for `/maintenance/reset`, `/recurring-expenses`,
