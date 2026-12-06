@@ -167,7 +167,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 8. Confirm the production `SESSION_COOKIE_SECURE=true`. Consider making `true` the default with a dev override (S3).
 9. Add login rate limiting or lockout, and rotate the session on login (S4). Needs a spec.
 10. ✅ *Done 2026-12-07: verified safe by DB constraints and pinned by tests; no code change needed.* Verify household scoping for the product and alias lookups (S7). Test first.
-11. `maintenance` reset: remove the explicit `commit()` (P3), or document why it is needed. Decide whether a global admin without owner role may reset (S5).
+11. ✅ *Done 2026-12-07: keep the commit. It is deliberate: rows are committed before images are deleted. Verified against the real `SessionLocal.begin()` session: the reset works, but any DB work after the commit would raise. Added a code comment and a real-session test (mutation-checked). S5 (global-admin reset) is unchanged and still needs your decision.* maintenance reset: remove the explicit `commit()` (P3), or document why it is needed. Decide whether a global admin without owner role may reset (S5).
 
 11b. ✅ *Done 2026-12-07 (test written first and seen failing).* Fix F1: compute the dashboard's default period per request, e.g. `year: int | None = None`, resolved inside the handler. Test it with a frozen or injected date.
 

@@ -195,6 +195,10 @@ def reset_household_data(
     )
     session.execute(delete(Receipt).where(Receipt.household_id == household_id))
     session.execute(delete(IncomeEntry).where(IncomeEntry.household_id == household_id))
+    # Deliberate early commit: make the deletion durable *before* removing image
+    # objects, so a failed commit can never leave receipts without their images.
+    # After this commit the request session (SessionLocal.begin()) is closed for
+    # further work: do not run any database statement below this line.
     session.commit()
 
     deleted = not_found = failures = 0

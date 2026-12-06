@@ -8,11 +8,15 @@ inside an outer transaction that is rolled back.
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
-from app.models import IncomeEntry
+from app.api.dependencies import CurrentPrincipal, get_current_principal
+from app.db.session import SessionLocal
+from app.main import app
+from app.models import Household, HouseholdMember, IncomeEntry, User
 from tests.households import IsolatedHousehold
 
 PNG_IMAGE = b"\x89PNG\r\n\x1a\n" + b"maintenance-reset-image"
@@ -180,3 +184,59 @@ def test_global_admin_with_member_role_can_reset_current_household(
 
     assert response.status_code == 200
     assert client.get("/maintenance/preview").json()["counts"] == EMPTY_COUNTS
+
+
+def test_reset_succeeds_through_the_real_request_session() -> None:
+    # The other tests swap in a rolled-back session. This one keeps the real
+    # get_db_session (SessionLocal.begin()), because reset_household_data
+    # commits early on purpose (audit P3). Any database work added after that
+    # commit fails at runtime, and only this test would notice.
+    with SessionLocal.begin() as session:
+        household = Household(name=f"Real Session Reset {uuid4().hex[:8]}")
+        user = User(
+            auth_subject=f"real-session-reset:{uuid4()}",
+            email=f"{uuid4()}@example.test",
+            display_name="Real Session Owner",
+        )
+        session.add_all([household, user])
+        session.flush()
+        session.add(
+            HouseholdMember(household_id=household.id, user_id=user.id, role="owner")
+        )
+        household_id, user_id = household.id, user.id
+    principal = CurrentPrincipal(
+        user_id=user_id, household_id=household_id, role="owner"
+    )
+    app.dependency_overrides[get_current_principal] = lambda: principal
+    try:
+        with TestClient(app) as client:
+            income = client.post(
+                "/income",
+                json={
+                    "source": "Real Session Employer",
+                    "income_type": "salary",
+                    "received_date": "2026-07-22",
+                    "amount": "1.00",
+                    "currency": "EUR",
+                },
+            )
+            assert income.status_code == 201, income.text
+            phrase = client.get("/maintenance/preview").json()["confirmation_phrase"]
+
+            reset = client.post("/maintenance/reset", json={"confirmation": phrase})
+
+            assert reset.status_code == 200, reset.text
+            assert reset.json()["deleted"]["income_entries"] == 1
+            assert client.get("/maintenance/preview").json()["counts"] == EMPTY_COUNTS
+    finally:
+        with SessionLocal.begin() as session:
+            session.execute(
+                delete(IncomeEntry).where(IncomeEntry.household_id == household_id)
+            )
+            session.execute(
+                delete(HouseholdMember).where(
+                    HouseholdMember.household_id == household_id
+                )
+            )
+            session.execute(delete(Household).where(Household.id == household_id))
+            session.execute(delete(User).where(User.id == user_id))

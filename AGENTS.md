@@ -42,7 +42,7 @@
 
 ## Conventions
 - Tests that create, change or delete data use the `isolated_household` fixture (`tests/households.py`): a new household in a rolled-back transaction, with `act_as(role)` to switch the principal. Don't write another fixture like it.
-- Transactions: one per request (`db/session.py`). Services `flush()`; they never `commit()`. The commit in `services/maintenance.py` is a known exception and must not be copied.
+- Transactions: one per request (`db/session.py`). Services `flush()`; they never `commit()`. The early commit in `services/maintenance.py` is deliberate: it makes the deletion durable before images are removed. No database work may follow it, and `test_reset_succeeds_through_the_real_request_session` guards that. Don't copy the pattern elsewhere.
 - Routes are sync `def`. Do not add `async def` handlers that call the sync session.
 - Errors: typed service exceptions, not bare `LookupError` (as `recurring` does).
 - Money is `Decimal`, rounded to 0.01. There is no shared helper yet (audit X6).
