@@ -5,10 +5,13 @@ dashboard totals and the CSV export. Year and month are always passed
 explicitly: the route's defaults are evaluated once at import time (audit F1).
 """
 
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import CurrentPrincipal, get_current_principal
+from app.api.routes import dashboard as dashboard_routes
 from app.main import app
 from tests.households import IsolatedHousehold
 
@@ -228,4 +231,28 @@ def test_out_of_range_period_is_rejected(
             "/dashboard/export.csv", params=params
         ).status_code
         == 422
+    )
+
+
+class _FrozenDate(date):
+    @classmethod
+    def today(cls) -> "_FrozenDate":
+        return cls(2026, 3, 15)
+
+
+def test_default_period_is_the_current_month_at_request_time(
+    march_household: IsolatedHousehold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F1: the default must follow the clock per request, not the
+    # date on which the server process started.
+    monkeypatch.setattr(dashboard_routes, "date", _FrozenDate)
+    client = march_household.client
+
+    body = client.get("/dashboard").json()
+    export = client.get("/dashboard/export.csv")
+
+    assert (body["year"], body["month"]) == (2026, 3)
+    assert body["month_expense"] == "40.00"
+    assert export.headers["content-disposition"] == (
+        'attachment; filename="expense-dashboard-2026-03.csv"'
     )

@@ -169,7 +169,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 10. Verify household scoping for the product and alias lookups (S7). Test first.
 11. `maintenance` reset: remove the explicit `commit()` (P3), or document why it is needed. Decide whether a global admin without owner role may reset (S5).
 
-11b. `[risk]` Fix F1: compute the dashboard's default period per request, e.g. `year: int | None = None`, resolved inside the handler. Test it with a frozen or injected date.
+11b. ✅ *Done 2026-12-07 (test written first and seen failing).* Fix F1: compute the dashboard's default period per request, e.g. `year: int | None = None`, resolved inside the handler. Test it with a frozen or injected date.
 
 ### Tier 3: de-duplication (behaviour-neutral)
 12. Use `dependencies.py`'s owner/admin predicate in receipts and payment_methods (X1).
