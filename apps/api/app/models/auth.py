@@ -84,3 +84,22 @@ class AuthSession(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class LoginFailure(Base):
+    """One failed login attempt for a (normalized) email, known or unknown."""
+
+    __tablename__ = "login_failures"
+    __table_args__ = (
+        CheckConstraint("btrim(email) <> ''", name="login_failures_email_not_blank"),
+        Index("login_failures_email_failed_at_idx", "email", "failed_at"),
+        Index("login_failures_failed_at_idx", "failed_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("gen_random_uuid()"),
+    )
+    email: Mapped[str] = mapped_column(Text, nullable=False)
+    failed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -56,6 +56,7 @@
 - **`Settings` reads `<repo>/.env`, but tests do not.** `tests/conftest.py` calls `tests/db_guard.py` before any app import. The guard turns off `.env` loading and refuses to run unless the exported `DATABASE_URL` names a database containing `test`. Keep the guard first in conftest. The app's CLI tools (`alembic`, `app.db.seed`) still read `.env`.
 - `database/migrations/*.sql` is historical: Alembic 001 executes `001_initial_schema.sql`. Do not edit it.
 - Files sync via Nextcloud and may get CRLF on disk. `.gitattributes` stores text with LF, so git ignores CRLF-only differences. Don't commit CRLF, and don't remove `.gitattributes`.
+- Login lockout: the login route **returns** its 401/429 responses rather than raising them, because raising rolls back the request transaction and would discard the recorded failure. `tests/test_login_lockout.py::test_failures_are_committed_through_the_real_request_session` guards this. Adding a table means updating the expected lists in `tests/test_models.py`.
 - OCR via Tesseract needs the system binary (`TESSERACT_COMMAND`). Azure OCR needs the endpoint and key in `.env`.
 - CI deploys `main` and tags straight to Azure and runs Neon migrations. Pushing to `main` is a production action.
 

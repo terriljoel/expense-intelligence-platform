@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+import math
 import secrets
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from app.models import (
     AuthSession,
     Household,
     HouseholdMember,
+    LoginFailure,
     User,
     UserCredential,
 )
@@ -22,6 +24,7 @@ from app.models import (
 SESSION_COOKIE_NAME = "expense_session"
 password_hash = PasswordHash.recommended()
 _DUMMY_PASSWORD_HASH = password_hash.hash("not-a-real-user-password")
+_FAILURE_RETENTION = timedelta(days=1)
 
 
 class InvalidCredentialsError(Exception):
@@ -30,6 +33,14 @@ class InvalidCredentialsError(Exception):
 
 class HouseholdAccessError(Exception):
     """Raised when a user does not belong to the requested household."""
+
+
+class LoginLockedError(Exception):
+    """Raised when an email has too many recent failed logins."""
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__(retry_after_seconds)
+        self.retry_after_seconds = retry_after_seconds
 
 
 @dataclass(frozen=True)
@@ -46,6 +57,46 @@ class AuthenticatedPrincipal:
 
 def _token_hash(token: str) -> str:
     return sha256(token.encode("utf-8")).hexdigest()
+
+
+def ensure_login_allowed(
+    session: Session,
+    *,
+    email: str,
+    now: datetime,
+    max_failures: int,
+    window: timedelta,
+) -> None:
+    """Raise LoginLockedError while ``max_failures`` failures fall in ``window``.
+
+    The lock ends when the oldest of the most recent ``max_failures`` failures
+    leaves the window. Unknown emails are treated exactly like known ones.
+    """
+    recent = session.scalars(
+        select(LoginFailure.failed_at)
+        .where(LoginFailure.email == email, LoginFailure.failed_at > now - window)
+        .order_by(LoginFailure.failed_at.desc())
+        .limit(max_failures)
+    ).all()
+    if len(recent) < max_failures:
+        return
+    unlock_at = recent[-1] + window
+    raise LoginLockedError(max(1, math.ceil((unlock_at - now).total_seconds())))
+
+
+def record_login_failure(session: Session, *, email: str, now: datetime) -> None:
+    # Keep the table small. One day is also the longest allowed lockout window
+    # (Settings.login_lockout_minutes <= 1440), so no failure that still counts
+    # is removed.
+    session.execute(
+        delete(LoginFailure).where(LoginFailure.failed_at < now - _FAILURE_RETENTION)
+    )
+    session.add(LoginFailure(email=email, failed_at=now))
+    session.flush()
+
+
+def clear_login_failures(session: Session, *, email: str) -> None:
+    session.execute(delete(LoginFailure).where(LoginFailure.email == email))
 
 
 def authenticate_password(

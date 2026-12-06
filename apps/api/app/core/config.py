@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     database_url: str = Field(repr=False)
     auth_session_hours: int = Field(default=12, ge=1, le=720)
     session_cookie_secure: bool = False
+    # Lock an email after this many failed logins within the lockout window.
+    login_max_failures: int = Field(default=10, ge=1, le=100)
+    login_lockout_minutes: int = Field(default=15, ge=1, le=1440)
     invitation_hours: int = Field(default=168, ge=1, le=720)
     receipt_image_dir: Path = PROJECT_ROOT / "data" / "receipt-images"
     receipt_image_max_bytes: int = Field(

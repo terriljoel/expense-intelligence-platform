@@ -165,7 +165,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 ### Tier 2: risk fixes `[risk]`
 7. ⏸ *Deferred 2026-12-07: S2 re-assessed as Low. Production runs on the default `*.azurewebsites.net` domain behind App Service's TLS front end, and the app relies on `X-Forwarded-Proto` there. A change risks breaking production logins for little gain. Revisit only with captured production request headers.* CSRF: only honour `X-Forwarded-*` when a trusted-proxy setting is enabled (S2).
 8. ✅ *Done 2026-12-07: the cookie is `Secure` when configured **or** when the request arrived over https (X-Forwarded-Proto from Azure). Production is secure whatever its setting, and local/LAN http keeps working. Test first.* Confirm the production `SESSION_COOKIE_SECURE=true`. Consider making `true` the default with a dev override (S3).
-9. Add login rate limiting or lockout, and rotate the session on login (S4). Needs a spec.
+9. ✅ *Lockout done 2026-12-07: 10 failures for an email within 15 min lock it, counted in the DB (`login_failures`, migration 023). It returns 429 + Retry-After, unknown emails are treated the same, and a success clears the count. Settings: `LOGIN_MAX_FAILURES`, `LOGIN_LOCKOUT_MINUTES`. Still open: rotate existing sessions on login.* Add login rate limiting or lockout, and rotate the session on login (S4). Needs a spec.
 10. ✅ *Done 2026-12-07: verified safe by DB constraints and pinned by tests; no code change needed.* Verify household scoping for the product and alias lookups (S7). Test first.
 11. ✅ *Done 2026-12-07: keep the commit. It is deliberate: rows are committed before images are deleted. Verified against the real `SessionLocal.begin()` session: the reset works, but any DB work after the commit would raise. Added a code comment and a real-session test (mutation-checked). S5 (global-admin reset) is unchanged and still needs your decision.* maintenance reset: remove the explicit `commit()` (P3), or document why it is needed. Decide whether a global admin without owner role may reset (S5).
 
@@ -194,7 +194,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
   `requirements.txt`, so we must agree how the conda lock relates to the image.
 
 - S5: a global admin **may do anything**, including resetting any household they are in. This is intended and pinned by `test_global_admin_with_member_role_can_reset_current_household` (2026-12-07).
-- Task 9: lock login after **10** failed attempts. Details still to confirm.
+- Task 9: lock the **account** after **10** failures within **15 min** for **15 min**, counted in the **database**.
 
 ### Still open
 - Should the async routes (P4) stay async?
