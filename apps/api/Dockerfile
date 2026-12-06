@@ -11,8 +11,9 @@ RUN apt-get update \
        libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY apps/api/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt
+# Runtime packages only, fully pinned (see apps/api/requirements.lock.txt).
+COPY apps/api/requirements.lock.txt /tmp/requirements.lock.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.lock.txt
 
 COPY apps/api /app
 COPY database /app/database

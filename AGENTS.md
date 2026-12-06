@@ -8,11 +8,13 @@
 ## Stack (pinned)
 - Python 3.11 (Dockerfile and CI). The local env is conda `expense-intelligence`, created from conda-forge.
 - FastAPI 0.139.2 · SQLAlchemy 2.0.51 · Alembic 1.18.5 · psycopg 3.3.4 · pydantic-settings 2.14.2 · PostgreSQL 16
-- Packages: pip with `apps/api/requirements.txt`. Direct deps are pinned, but there is **no lockfile yet**, and `langgraph` is a range.
+- Packages: pip. `apps/api/requirements.txt` holds the runtime direct deps (exact pins, hand-edited). `requirements-dev.txt` holds the test, lint and doc tools. `requirements.lock.txt` is the **generated** full runtime set used by Docker and CI; never hand-edit it.
 - Frontend: plain JS and CSS in `apps/api/app/static`. There is no Node toolchain.
 
 ## Commands (run from `apps/api`, inside `conda activate expense-intelligence`)
-- Install: `python -m pip install -r requirements.txt`
+- Install: `python -m pip install -r requirements.lock.txt -r requirements-dev.txt`
+- Update the lock file, after changing `requirements.txt`. Run in a throwaway venv so nothing global is touched:
+  `python -m venv /tmp/lockenv && /tmp/lockenv/bin/pip install -r requirements.txt && /tmp/lockenv/bin/pip freeze --exclude-editable` → replace the pins in `requirements.lock.txt`, keeping its header. Then run `bash scripts/test-local.sh`.
 - **All CI checks locally (Docker):** `bash scripts/test-local.sh` from the repo root, run inside the conda env. It uses a throwaway Postgres on port 54329 and runs migrate, seed, ruff, pytest, the head check and the image build.
 - Tests: `python -m pytest -q`. Requires Postgres with `alembic upgrade head` and `python -m app.db.seed` already applied. See the warning under Gotchas.
 - One file: `python -m pytest -q tests/test_receipts.py`

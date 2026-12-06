@@ -12,10 +12,6 @@ zxing-cpp==3.0.0
 azure-ai-documentintelligence==1.0.2
 azure-storage-blob==12.28.0
 azure-identity==1.25.2
-langgraph>=1.0,<2.0
-
-# Test and quality dependencies
+langgraph==1.2.25
+# Transitive via langsmith (langgraph); also the FastAPI TestClient backend.
 httpx2==2.7.0
-pytest==9.1.1
-ruff==0.15.22
-mypy==2.3.0

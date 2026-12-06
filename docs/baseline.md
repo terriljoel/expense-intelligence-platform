@@ -58,4 +58,6 @@ This run used the same steps as CI, against a throwaway `postgres:16-alpine` con
 
 After Tier 0 tasks 1–3 (2026-12-07): `bash scripts/test-local.sh` gives **151 passed**. The new tests are the guard and the characterization tests for reset, recurring, dashboard and diagnostics. Ruff is clean, migrations are at head, and the image builds.
 
+After task 5 (lock file): a fresh `pip install -r requirements.lock.txt -r requirements-dev.txt` passes `pip check`, and `bash scripts/test-local.sh` gives **151 passed**. The image is **934 MB** (was 1.16 GB) and contains no pytest, ruff or mypy. It has 82 API operations, the same as before.
+
 `docs/CODE_SIMPLIFICATION_PLAN.md` claims "Pytest: 111 passing". That number is stale.

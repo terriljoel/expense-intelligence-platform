@@ -157,10 +157,10 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
    the CRLF churn. Agree on a normalization commit first.
 
 ### Tier 1: dependency hygiene
-5. Pin `langgraph` exactly (D2). Split `requirements.txt` into runtime and dev files so test
+5. ✅ *Done 2026-12-07. Option A: pip lock for the image and CI, conda for the local env. `httpx2` turned out to be a runtime dep via langsmith, so it stays pinned in `requirements.txt`. The image went from 1.16 GB to 934 MB with the same 82 API operations.* Pin `langgraph` exactly (D2). Split `requirements.txt` into runtime and dev files so test
    tools stay out of the image (D4). Add a lockfile, e.g. `pip-compile` or `uv pip compile`
    (D1). Lockfile tooling needs your choice.
-6. Declare `python-docx` for `build_status_doc.py`, or move that script out of the repo (D3).
+6. ✅ *Done 2026-12-07: `python-docx==1.2.0` is in `requirements-dev.txt`.* Declare `python-docx` for `build_status_doc.py`, or move that script out of the repo (D3).
 
 ### Tier 2: risk fixes `[risk]`
 7. CSRF: only honour `X-Forwarded-*` when a trusted-proxy setting is enabled (S2).
