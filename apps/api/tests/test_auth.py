@@ -185,3 +185,43 @@ def test_user_can_create_and_switch_between_isolated_households(
     original_ids = {item["id"] for item in original_receipts_after.json()}
     assert original_receipt.json()["id"] in original_ids
     assert second_receipt.json()["id"] not in original_ids
+
+
+def _session_token(set_cookie: str) -> str:
+    return set_cookie.split("expense_session=", 1)[1].split(";", 1)[0]
+
+
+def test_session_cookie_is_secure_when_request_arrived_over_https(
+    auth_client: TestClient,
+) -> None:
+    # Audit S3 / task 8: behind Azure's TLS front end the app sees
+    # X-Forwarded-Proto: https. The cookie must then be Secure even when
+    # SESSION_COOKIE_SECURE is not configured.
+    https = {"X-Forwarded-Proto": "https"}
+    login = auth_client.post(
+        "/auth/login",
+        json={"email": TEST_EMAIL, "password": TEST_PASSWORD},
+        headers=https,
+    )
+    assert login.status_code == 200
+    assert "Secure" in login.headers["set-cookie"]
+
+    token = _session_token(login.headers["set-cookie"])
+    logout = auth_client.post(
+        "/auth/logout", headers={**https, "Cookie": f"expense_session={token}"}
+    )
+    assert logout.status_code == 204
+    assert "Secure" in logout.headers["set-cookie"]
+
+
+def test_session_cookie_is_not_secure_over_plain_http_by_default(
+    auth_client: TestClient,
+) -> None:
+    # Local and phone-on-LAN use runs over plain http, where a Secure cookie
+    # would never be sent back and login would silently fail.
+    login = auth_client.post(
+        "/auth/login",
+        json={"email": TEST_EMAIL, "password": TEST_PASSWORD},
+    )
+    assert login.status_code == 200
+    assert "Secure" not in login.headers["set-cookie"]

@@ -13,13 +13,20 @@ from app.services.dashboard import build_dashboard, dashboard_csv
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 
+def _period(year: int | None, month: int | None) -> tuple[int, int]:
+    """Default to the current year/month, evaluated per request."""
+    today = date.today()
+    return year or today.year, month or today.month
+
+
 @router.get("", response_model=DashboardResponse)
 def get_dashboard(
-    year: int = Query(default=date.today().year, ge=2000, le=2100),
-    month: int = Query(default=date.today().month, ge=1, le=12),
+    year: int | None = Query(default=None, ge=2000, le=2100),
+    month: int | None = Query(default=None, ge=1, le=12),
     principal: CurrentPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
 ) -> DashboardResponse:
+    year, month = _period(year, month)
     return build_dashboard(
         session, household_id=principal.household_id, year=year, month=month
     )
@@ -27,11 +34,12 @@ def get_dashboard(
 
 @router.get("/export.csv", response_class=Response)
 def export_dashboard_csv(
-    year: int = Query(default=date.today().year, ge=2000, le=2100),
-    month: int = Query(default=date.today().month, ge=1, le=12),
+    year: int | None = Query(default=None, ge=2000, le=2100),
+    month: int | None = Query(default=None, ge=1, le=12),
     principal: CurrentPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
 ) -> Response:
+    year, month = _period(year, month)
     report = build_dashboard(
         session, household_id=principal.household_id, year=year, month=month
     )

@@ -45,9 +45,11 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: apps/api/requirements.txt
+          cache-dependency-path: |
+            apps/api/requirements.lock.txt
+            apps/api/requirements-dev.txt
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r requirements.lock.txt -r requirements-dev.txt
       - name: Check formatting and code quality
         run: python -m ruff check .
       - name: Apply schema to temporary PostgreSQL
@@ -121,11 +123,13 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: apps/api/requirements.txt
+          cache-dependency-path: |
+            apps/api/requirements.lock.txt
+            apps/api/requirements-dev.txt
 
       - name: Install migration dependencies
         working-directory: apps/api
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r requirements.lock.txt
 
       - name: Apply pending migrations to Neon
         working-directory: apps/api

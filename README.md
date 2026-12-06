@@ -36,7 +36,7 @@ Create the project-local environment once and install the dependencies:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r apps\api\requirements.txt
+python -m pip install -r apps\api\requirements.lock.txt -r apps\api\requirements-dev.txt
 ```
 
 ### Install local OCR

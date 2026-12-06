@@ -5,11 +5,20 @@ from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import CurrentPrincipal, get_current_principal
-from app.db.seed import DEV_AUTH_SUBJECT, DEV_HOUSEHOLD_NAME
-from app.db.session import get_db_session
-from app.main import app
-from app.models import Household, HouseholdMember, User
+from tests.db_guard import isolate_settings_from_dotenv
+
+# Must run before importing app modules: app.db.session builds its engine
+# from get_settings() at import time.
+_database_url_error = isolate_settings_from_dotenv()
+if _database_url_error is not None:
+    pytest.exit(_database_url_error, returncode=4)
+
+from app.api.dependencies import CurrentPrincipal, get_current_principal  # noqa: E402
+from app.db.seed import DEV_AUTH_SUBJECT, DEV_HOUSEHOLD_NAME  # noqa: E402
+from app.db.session import get_db_session  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import Household, HouseholdMember, User  # noqa: E402
+from tests.households import isolated_household  # noqa: E402, F401
 
 
 def get_test_principal(

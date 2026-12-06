@@ -99,7 +99,7 @@ Install the API dependencies:
 
 ```bat
 python -m pip install --upgrade pip
-python -m pip install -r apps\api\requirements.txt
+python -m pip install -r apps\api\requirements.lock.txt -r apps\api\requirements-dev.txt
 ```
 
 ## 6. Seed the local owner
