@@ -1,6 +1,6 @@
 # Spec: Spending per member, product scope, discounts
 
-Status: D1-D6 implemented, awaiting manual check of D2 and D4; D7-D12 approved (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
+Status: Implemented, awaiting manual check of D2, D4, D11 and D12 (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
 Source: user request 2026-12-07.
 
 ## Problem & goal
@@ -42,3 +42,4 @@ Source: user request 2026-12-07.
 - Spending per member reuses the balance logic in `app/services/settlement.py` (no second copy of the share rules).
 - The person view reuses `receipt_consumption` (settlement.py) for shares; the household view keeps its SQL path so its characterization tests (`tests/test_dashboard_api.py`) still pin it.
 - Charts follow the dataviz rules: one axis, emphasis (one hue + gray) for "this person vs the rest", legends for two or more series, hover titles on every mark.
+- Chart colours (validated with the dataviz palette validator, light surface): income `#00a888`, spending `#f47230` (CVD ΔE 11.1, normal ΔE 27.7); household context gray `#c9d3cc`. The previous pair (`#76b38c`/`#d89962`) failed CVD separation (ΔE 5.7). Both are below 3:1 contrast, so the trend chart has a "Show as table" view and hover titles.
