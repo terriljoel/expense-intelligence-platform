@@ -34,8 +34,8 @@ def isolated_household(tmp_path: Path) -> Generator[IsolatedHousehold, None, Non
     """A brand-new household with one owner, inside a rolled-back transaction.
 
     Use for tests that must not see or change the shared seeded household.
-    ``act_as(role, is_global_admin=..., user_id=...)`` switches the request
-    principal; ``add_member(role)`` adds another user and returns its id.
+    ``act_as(role, is_global_admin=..., user_id=..., household_id=...)``
+    switches the request principal (household_id: act in another household); ``add_member(role)`` adds another user and returns its id.
     """
     with engine.connect() as connection:
         transaction = connection.begin()
@@ -62,10 +62,11 @@ def isolated_household(tmp_path: Path) -> Generator[IsolatedHousehold, None, Non
             *,
             is_global_admin: bool = False,
             user_id: UUID | None = None,
+            household_id: UUID | None = None,
         ) -> None:
             principal = CurrentPrincipal(
                 user_id=user_id or user.id,
-                household_id=household.id,
+                household_id=household_id or household.id,
                 role=role,
                 is_global_admin=is_global_admin,
             )

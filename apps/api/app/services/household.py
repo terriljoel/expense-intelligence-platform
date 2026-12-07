@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AuthSession, Household, HouseholdMember, UserCredential
 from app.models.household import ACCESS_ROLES
+from app.services.household_link import sync_links_after_membership_change
 from app.services.auth import password_hash
 
 
@@ -131,6 +132,9 @@ def deactivate_member(
         household_id=household_id,
         user_id=target_user_id,
     )
+    if target.role == "linked":
+        # Linked people come and go with the link (cross-household X5).
+        raise HouseholdMemberNotFoundError
     _ensure_not_last_owner(
         session,
         household_id=household_id,
@@ -144,6 +148,7 @@ def deactivate_member(
         )
     )
     session.flush()
+    sync_links_after_membership_change(session, household_id)
 
 
 def leave_household(
@@ -170,6 +175,7 @@ def leave_household(
         )
     )
     session.flush()
+    sync_links_after_membership_change(session, household_id)
 
 
 def reset_member_password(
