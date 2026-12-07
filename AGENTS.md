@@ -36,7 +36,7 @@
 - Owner/admin authorization, all in `app/api/dependencies.py`: the `require_household_admin` dependency (403 otherwise), the `is_household_admin(principal)` predicate, and `payment_scope_user_id(principal)` for "owner/admin sees all, a member sees only their own". Don't re-implement the owner check in routes.
 - Current user and household: `get_current_principal` → `CurrentPrincipal`.
 - Session cookie flags: `session_cookie_secure(request, settings)`. Client scheme: `request_scheme(request)`. Both are in `app/api/dependencies.py`.
-- Text normalization: `app/services/text_normalization.normalize_text`.
+- Text normalization, all in `app/services/text_normalization.py`: `normalize_text` for fuzzy comparison (strips punctuation; products, receipt items); `normalize_label` for stored identity keys that keep punctuation (merchant name/address). They differ on purpose: merchant keys are persisted and unique, so don't switch them. `duplicate_receipt.normalize_receipt_number` (a-z0-9 only) is a third, separate key.
 - Email and currency-code normalisation in schemas: `app/schemas/validators.py` (`normalize_email`, `normalize_currency_code`), called from `field_validator`s.
 - Token hashing and password hashing: `hash_token` and the `password_hash` instance in `app/services/auth.py`. Don't create another `PasswordHash` in app code.
 - Member password reset (global admin): `reset_member_password` in `app/services/household.py`.

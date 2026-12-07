@@ -14,6 +14,15 @@ def normalize_text(value: str) -> str:
     return " ".join(_NON_WORD.sub(" ", value).split())
 
 
+def normalize_label(value: str) -> str:
+    """Identity key that keeps punctuation: collapse whitespace, NFKC, casefold.
+
+    Used for stored merchant keys. Unlike ``normalize_text`` it keeps
+    punctuation and units, so "ALDI-Süd" and "ALDI Süd" stay distinct.
+    """
+    return unicodedata.normalize("NFKC", " ".join(value.split())).casefold()
+
+
 def normalize_barcode(value: str | None) -> str | None:
     digits = re.sub(r"\D", "", value or "")
     return digits if 8 <= len(digits) <= 14 else None
