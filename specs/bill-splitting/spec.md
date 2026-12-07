@@ -25,11 +25,11 @@ Household members buy things for each other. The app records **who paid** a rece
 ## Requirements & acceptance criteria
 | ID | Requirement | Acceptance criteria (testable) | Test(s) |
 |----|-------------|--------------------------------|---------|
-| R1 | Split a line equally | WHEN a member sets an *equal* split on a draft receipt's line for N active members THE SYSTEM SHALL store N shares that sum exactly to `line_total`; leftover cents go one each to beneficiaries in ascending `user_id` order | tbd |
-| R2 | Split a line by percentage | WHEN percentages are given THE SYSTEM SHALL require each > 0 and their sum = exactly 100 (up to 2 decimals), else 422; shares are rounded by largest remainder (ties: ascending `user_id`) and sum exactly to `line_total` | tbd |
-| R3 | Split a line by fixed amounts | WHEN fixed amounts are given THE SYSTEM SHALL require each to have the line's sign and their sum = exactly `line_total`, else 422 | tbd |
-| R4 | Negative and zero lines | WHEN the line is a discount (negative) THE SYSTEM SHALL apply R1–R3 with the sign kept (shares ≤ 0); WHEN `line_total` = 0 THE SYSTEM SHALL accept equal/percentage and store zero shares | tbd |
-| R5 | Unsplit = personal to payer | WHEN a line has no split THE SYSTEM SHALL assign it to the receipt's payers in proportion to their payment amounts (largest remainder, ties ascending `user_id`); with one payer, all of it goes to that payer. Existing receipts therefore create no debts | tbd |
+| R1 | Split a line equally | WHEN a member sets an *equal* split on a draft receipt's line for N active members THE SYSTEM SHALL store N shares that sum exactly to `line_total`; leftover cents go one each to beneficiaries in ascending `user_id` order | `tests/test_split_math.py` (equal_*, invariant) |
+| R2 | Split a line by percentage | WHEN percentages are given THE SYSTEM SHALL require each > 0 and their sum = exactly 100 (up to 2 decimals), else 422; shares are rounded by largest remainder (ties: ascending `user_id`) and sum exactly to `line_total` | `tests/test_split_math.py` (percentage*, invalid_percentages) |
+| R3 | Split a line by fixed amounts | WHEN fixed amounts are given THE SYSTEM SHALL require each to have the line's sign and their sum = exactly `line_total`, else 422 | `tests/test_split_math.py` (fixed*) |
+| R4 | Negative and zero lines | WHEN the line is a discount (negative) THE SYSTEM SHALL apply R1–R3 with the sign kept (shares ≤ 0); WHEN `line_total` = 0 THE SYSTEM SHALL accept equal/percentage and store zero shares | `tests/test_split_math.py` (discount, zero_line, invalid_fixed) |
+| R5 | Unsplit = personal to payer | WHEN a line has no split THE SYSTEM SHALL assign it to the receipt's payers in proportion to their payment amounts (largest remainder, ties ascending `user_id`); with one payer, all of it goes to that payer. Existing receipts therefore create no debts | `tests/test_split_math.py` (payer*); service wiring: step 4 |
 | R6 | Remove a split | WHEN a member clears a line's split on a draft THE SYSTEM SHALL delete its shares, and the line falls back to R5 | tbd |
 | R7 | Apply to all lines | WHEN a member applies one split (equal, percentage or fixed) to a whole draft receipt THE SYSTEM SHALL set it on every line, atomically; for fixed amounts, every line must satisfy R3 on its own, else 422 and no line changes (Q2) | tbd |
 | R8 | Draft-only editing | WHEN the receipt is not a draft THE SYSTEM SHALL reject split changes with 409 "Only draft receipts can be edited" (same as items) | tbd |
@@ -61,6 +61,7 @@ Household members buy things for each other. The app records **who paid** a rece
 - A member who later leaves keeps their balance; they can't be added as a new beneficiary (R9), but settle-ups with them are allowed (R13).
 - Voiding an approved receipt removes it from the balances.
 - Deleting a line deletes its shares.
+- A 0.00 line can't take a fixed split (it has no sign to keep): 422. Equal or percentage gives zero shares (R4).
 
 ## Open questions
 - [x] Q1: Who may record a settle-up? **Answer (2026-12-07): only the payer, the receiver, or a household admin** (R13).

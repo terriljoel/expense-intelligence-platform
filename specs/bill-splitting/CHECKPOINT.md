@@ -6,7 +6,7 @@
   https://github.com/terriljoel/expense-intelligence-platform/compare/main...refactor/owner-scope-predicate?expand=1
   The PR description was drafted in the session scratchpad, which may be gone; ask Claude to regenerate it. Merging to `main` deploys to production.
 - **Phase:** B (build). Spec **Approved** 2026-12-07 (Q1: settle-ups by a party or an admin; Q2: apply-to-all accepts fixed, 422 unless it fits every line; Q3: UI in this branch).
-- **Done:** step 1 (model + migration `024_bill_splitting`, `tests/test_split_models.py`).
+- **Done:** step 1 (model + migration `024_bill_splitting`, `tests/test_split_models.py`); step 2 (pure maths `compute_shares`/`payer_shares` in `app/services/split.py`, `tests/test_split_math.py`).
 
 ## Next steps (after approval), one Phase B loop each, test-first, `bash scripts/test-local.sh` before each commit
 1. ~~**Model + migration:**~~ done. Alembic `024_bill_splitting`, with:
@@ -15,7 +15,7 @@
    - a `settlements` table.
    
    Add the new tables to `tests/test_models.py`.
-2. **Split maths (pure functions, unit tests):**
+2. ~~**Split maths (pure functions, unit tests):**~~ done.
    - equal and percentage splits with largest remainder (ties: ascending `user_id`);
    - fixed-amount validation and negative lines;
    - payers pro rata (R1–R5).
