@@ -173,7 +173,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 
 ### Tier 3: de-duplication (behaviour-neutral)
 12. ✅ *Done 2026-12-07: `is_household_admin` and `payment_scope_user_id` in `dependencies.py` replace `_payment_scope` (receipts) and `_visible_user_id` (payment_methods); `require_household_admin` uses the same predicate. Characterization tests were added first: member/owner/global-admin visibility for payment methods and receipt payments (`tests/test_payment_methods.py`, mutation-checked). `isolated_household` gained `add_member()` and `act_as(..., user_id=)`.* Use `dependencies.py`'s owner/admin predicate in receipts and payment_methods (X1).
-13. Remove the duplicate not-found exception classes (X2).
+13. ✅ *Done 2026-12-07: one class per concept, in its owning module: `MerchantNotFoundError` (merchant), `ReceiptItemNotFoundError` (receipt), `CaptureNotFoundError` (receipt_capture; `ReceiptCaptureNotFoundError` removed). Callers and routes import from the owner. Behaviour-neutral: each copy was raised and caught only in its own call chain. HTTP 404 details pinned first by `tests/test_not_found_errors.py` (mutation-checked).* Remove the duplicate not-found exception classes (X2).
 14. Share the token-hash helper (X3) and the password hasher (X7). Move the admin password reset into a service (P1).
 15. Shared email/currency validators (X5). One money-rounding helper (X6).
 16. Merchant normalization reuses `text_normalization` (X4).

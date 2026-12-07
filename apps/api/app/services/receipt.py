@@ -15,6 +15,7 @@ from app.models import (
     ReceiptPayment,
 )
 from app.services.merchant import (
+    MerchantNotFoundError,
     normalize_merchant_address,
     normalize_merchant_name,
 )
@@ -27,11 +28,8 @@ from app.services.payment_method import (
     PaymentMethodNotFoundError as PaymentMethodNotFoundError,
     get_payment_method,
 )
+from app.services.receipt_capture import CaptureNotFoundError
 from app.services.text_normalization import normalize_receipt_item
-
-
-class MerchantNotFoundError(Exception):
-    """Raised when the selected merchant is outside the household or missing."""
 
 
 class ReceiptNotFoundError(Exception):
@@ -68,10 +66,6 @@ class ReceiptNotReconciledError(Exception):
 
 class ReceiptNotVoidableError(Exception):
     """Raised when a receipt cannot transition to the voided state."""
-
-
-class ReceiptCaptureNotFoundError(Exception):
-    """Raised when the selected capture is unavailable to the household."""
 
 
 class ReceiptCaptureNotReadyError(Exception):
@@ -188,7 +182,7 @@ def create_receipt(
             .with_for_update()
         )
         if capture is None:
-            raise ReceiptCaptureNotFoundError
+            raise CaptureNotFoundError
         if capture.receipt_id is not None:
             raise ReceiptCaptureAlreadyUsedError
         if capture.ocr_status not in {"succeeded", "failed"}:

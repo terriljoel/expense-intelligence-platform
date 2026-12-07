@@ -39,7 +39,7 @@
 - Text normalization: `app/services/text_normalization.normalize_text`.
 - Token hashing and password hashing: `app/services/auth.py`.
 - Audit trail: `record_audit_event`, as used in `app/services/receipt.py`.
-- Not-found errors: raise the exception defined in the owning service module. Duplicates in `services/receipt.py` and `services/product.py` are deprecated.
+- Not-found errors: raise and catch the exception defined in the owning service module (`MerchantNotFoundError` in `merchant`, `ReceiptItemNotFoundError` in `receipt`, `CaptureNotFoundError` in `receipt_capture`). Import it from there; don't define a local copy.
 
 ## Conventions
 - Tests that create, change or delete data use the `isolated_household` fixture (`tests/households.py`): a new household in a rolled-back transaction, with `act_as(role)` to switch the principal. Don't write another fixture like it.

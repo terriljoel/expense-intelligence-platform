@@ -30,8 +30,9 @@ from app.schemas.payment import (
     ReceiptPaymentUpdate,
     ReceiptReconciliationResponse,
 )
+from app.services.merchant import MerchantNotFoundError
+from app.services.receipt_capture import CaptureNotFoundError
 from app.services.receipt import (
-    MerchantNotFoundError,
     PaymentMethodNotFoundError,
     ReceiptItemPositionConflictError,
     ReceiptItemAmountError,
@@ -41,7 +42,6 @@ from app.services.receipt import (
     ReceiptNotReconciledError,
     ReceiptNotVoidableError,
     ReceiptCaptureAlreadyUsedError,
-    ReceiptCaptureNotFoundError,
     ReceiptCaptureNotReadyError,
     DuplicateReceiptError,
     ReceiptPaymentConflictError,
@@ -206,7 +206,7 @@ def post_receipt(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="OCR produced a line item with an invalid amount sign",
         ) from exc
-    except ReceiptCaptureNotFoundError as exc:
+    except CaptureNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Receipt capture not found in this household",
