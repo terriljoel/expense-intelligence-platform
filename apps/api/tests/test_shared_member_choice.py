@@ -235,3 +235,28 @@ def test_record_a_bill_in_my_other_household(
     assert elsewhere.status_code == 201, elsewhere.text
     assert elsewhere.json()["household_id"] == str(other.household_id)
     assert not_hers.status_code == 422
+
+
+def test_my_payment_methods_in_my_other_household(
+    isolated_household: IsolatedHousehold,
+) -> None:
+    other = _dual(isolated_household)
+    client = isolated_household.client
+    group = client.post("/groups", json={"name": "Lisbon trip"}).json()
+    client.post(f"/groups/{group['id']}/people", json={"user_id": str(other.owner)})
+    card = _method(isolated_household, other.household_id, other.owner)
+    _method(isolated_household, other.household_id, other.member)  # not hers
+
+    isolated_household.act_as("member", user_id=other.owner)
+    hers = client.get(
+        f"/groups/{group['id']}/my-payment-methods",
+        params={"household_id": str(other.household_id)},
+    )
+    isolated_household.act_as()
+    mine_there = client.get(
+        f"/groups/{group['id']}/my-payment-methods",
+        params={"household_id": str(other.household_id)},
+    )
+
+    assert [method["id"] for method in hers.json()] == [str(card)]
+    assert mine_there.status_code == 404

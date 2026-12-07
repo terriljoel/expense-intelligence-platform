@@ -1,6 +1,6 @@
 # Spec: Groups (trips, events, shared costs across households)
 
-Status: Approved 2026-12-07, in progress   ·   Owner: project owner   ·   Date: 2026-12-07
+Status: Implemented, awaiting manual check of GR13 (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
 Source: user request 2026-12-07 ("group money should add individual expense right only the share"; "i also want option shared member to have choice choose which household the expense should go to"; "if i am planning to go for a trip with member of other household and create a trip and share expenses and see the expense share add bills and split how does that look like"; "like creating a group right"; "yes do it"). Builds on `specs/cross-household/spec.md`; mockup: https://claude.ai/artifact/V87Ufpf97YkcG7LDU4RCmr (screen "Proposed: a group across households").
 
 ## Problem & goal
@@ -72,7 +72,7 @@ A trip is one kind of group; an event or a shared flat are others.
 1. Migration `027`, models, create/list/view/people/close (GR1–GR3, GR10–GR12).
 2. Bills in groups, group balance, suggestions, group settle-ups, household-balance exclusion (GR4–GR9).
 3. Shared member choices: record in, share counts in; dashboard counting follows the choice (GR14, GR15).
-4. UI (GR13), manual check.
+4. UI (GR13), manual check. Adds `GET /groups/{id}/my-payment-methods?household_id=` so the bill form can offer your own payment methods in the household that records the bill.
 
 ## Open questions
 - [x] GR1–GR15 and assumptions 1–3 approved by the user 2026-12-07 ("kool").

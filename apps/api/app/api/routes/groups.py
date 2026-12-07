@@ -26,6 +26,7 @@ from app.schemas.expense_group import (
     ReceiptGroupUpdate,
     ShareHouseholdUpdate,
 )
+from app.schemas.payment import PaymentMethodResponse
 from app.schemas.settlement import SettlementResponse
 from app.services.expense_group import (
     ExpenseGroupConflictError,
@@ -53,9 +54,11 @@ from app.services.settlement import (
     SettlementForbiddenError,
     SettlementValidationError,
 )
+from app.services.payment_method import list_payment_methods
 from app.services.share_household import (
     ShareHouseholdError,
     ShareHouseholdNotFoundError,
+    own_households,
     set_group_share_household,
     set_receipt_share_household,
 )
@@ -430,3 +433,25 @@ def put_my_group_share(
             household_id=payload.household_id,
         )
     )
+
+
+@router.get(
+    "/{group_id}/my-payment-methods", response_model=list[PaymentMethodResponse]
+)
+def get_my_payment_methods(
+    group_id: UUID,
+    household_id: UUID,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> list[PaymentMethodResponse]:
+    """GR14: my own payment methods in a household I may record a bill in."""
+    actor = actor_of(principal)
+    run_group_action(lambda: get_group(session, group_id=group_id, actor=actor))
+    if household_id != principal.household_id and household_id not in own_households(
+        session, principal.user_id
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Household not found")
+    methods = list_payment_methods(
+        session, household_id=household_id, user_id=principal.user_id
+    )
+    return [PaymentMethodResponse.model_validate(method) for method in methods]

@@ -334,6 +334,7 @@ function switchView(name) {
   if (name === "members") loadMembers().catch((error) => notify(error.message, true));
   if (name === "receipts") loadSharedReceipts().catch((error) => notify(error.message, true));
   if (name === "balances") loadBalances().catch((error) => notify(error.message, true));
+  if (name === "groups") window.groups.load().catch((error) => notify(error.message, true));
   if (name === "dashboard") loadDashboard().catch((error) => notify(error.message, true));
   if (name === "products") window.productIntelligence.load().catch((error) => notify(error.message, true));
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -737,6 +738,7 @@ function renderReceiptDetail() {
   renderSplit();
   renderPayments();
   renderAudit();
+  window.groups?.renderReceiptGroup(receipt).catch((error) => notify(error.message, true));
 }
 
 function renderReconciliation() {
@@ -1623,5 +1625,5 @@ async function init() {
   }
 }
 
-window.expenseApp = { api, escapeHtml, notify, refreshReceipt, state };
+window.expenseApp = { api, escapeHtml, notify, refreshReceipt, state, money, formatDate, today, run, switchView, openReceipt, canAdministerHousehold };
 init();
