@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#18392b" />
     <title>Expense Intelligence</title>
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/static/styles.css?v=20261207-bill-splitting" />
-    <script src="/static/app.js?v=20261207-bill-splitting" defer></script>
+    <link rel="stylesheet" href="/static/styles.css?v=20261207-guest-members" />
+    <script src="/static/app.js?v=20261207-guest-members" defer></script>
     <script src="/static/js/product-intelligence.js?v=20260805-product-knowledge" defer></script>
   </head>
   <body>
@@ -473,6 +473,18 @@
             <div id="pending-invitation-list" class="setting-list"></div>
           </section>
         </div>
+        <section id="guest-card" class="card">
+          <div class="section-heading">
+            <div><h2>Guests</h2><p class="muted">People without a login, such as a friend you shop for or someone from another household. Use them in splits, payments and balances; they never see anything.</p></div>
+            <span id="guest-count" class="muted"></span>
+          </div>
+          <form id="guest-form" class="compact-form">
+            <input name="edit_id" type="hidden" />
+            <label>Name<input name="display_name" maxlength="100" required /></label>
+            <div class="form-actions"><button class="primary" type="submit">Add guest</button><button class="text-button" type="button" data-cancel-guest hidden>Cancel rename</button></div>
+          </form>
+          <div id="guest-list" class="setting-list"></div>
+        </section>
       </section>
     </main>
     </div>

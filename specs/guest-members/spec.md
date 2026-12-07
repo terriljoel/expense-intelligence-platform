@@ -29,7 +29,13 @@ A guest is a `User` with no email and no credential (so login is impossible) and
 | G9 | Balances and settle-ups | WHEN balances are read THE SYSTEM SHALL include guests like members (paid, share, net); settle-ups with a guest follow bill-splitting R13 (recorded by the other party or an owner) | `tests/test_guest_payments_api.py` (guest_paid_dinner_split_balance_and_settle) |
 | G10 | Audit | WHEN a guest is added, renamed or removed THE SYSTEM SHALL record an audit event (`guest_added`, `guest_renamed`, `guest_removed`) with the guest's id and name | `tests/test_guests_api.py` (event assertions); `tests/test_guest_models.py` |
 | G11 | Household isolation | THE SYSTEM SHALL never accept or show a guest of another household (404 / 422) | `tests/test_guests_api.py` (other_households_guests) |
-| G12 | UI | Members page: a Guests card to add, rename and remove guests. Split editor: guests listed and marked "guest", unticked by default. Payment form: "Paid by" can be a guest (no method). Balances: guests shown with a "guest" label | manual: steps tbd |
+| G12 | UI | Members page: a Guests card to add, rename and remove guests. Split editor: guests listed and marked "guest", unticked by default. Payment form: "Paid by" can be a guest (no method). Balances: guests shown with a "guest" label | manual: see "G12 manual check" below |
+
+## G12 manual check
+1. Members: the Guests card lists guests separately from People. Add "Sam"; adding "sam" again shows "Someone in this household already has that name". Rename and remove work.
+2. Receipt (draft): in Payments, choose "Sam (guest)" under "Paid by a guest", amount = total. The payment reads "Paid by a guest · paid by Sam".
+3. Split card: Sam is listed as "Sam (guest)" and unticked by default; tick Sam, split equally, save.
+4. Approve. Balances: Sam shows "· guest" and "Is owed"; record a settle-up to Sam from the settle-up form.
 
 ## Non-goals (explicitly out of scope)
 - Claiming a guest's history when they later get an account (follow-up).
