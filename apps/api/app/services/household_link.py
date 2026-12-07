@@ -15,7 +15,14 @@ from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Household, HouseholdLink, HouseholdMember, User
+from app.models import (
+    ExpenseGroup,
+    ExpenseGroupPerson,
+    Household,
+    HouseholdLink,
+    HouseholdMember,
+    User,
+)
 from app.models.household import ACCESS_ROLES
 from app.services.receipt import record_audit_event
 
@@ -382,11 +389,43 @@ def unlink(
         link.target_household_id,
     ):
         raise HouseholdLinkNotFoundError
+    assert link.target_household_id is not None
+    if _share_open_group(
+        session, link.requester_household_id, link.target_household_id
+    ):
+        raise HouseholdLinkConflictError
     link.status = "unlinked"
     link.unlinked_by_user_id = actor_user_id
     link.unlinked_at = datetime.now(UTC)
     session.flush()
-    assert link.target_household_id is not None
     sync_linked_memberships(session, link.requester_household_id)
     sync_linked_memberships(session, link.target_household_id)
     _audit_both(session, link, actor_user_id, "link_unlinked")
+
+
+def _share_open_group(session: Session, first: UUID, second: UUID) -> bool:
+    """specs/groups GR11: an open group of one has people of the other."""
+    for home, other in ((first, second), (second, first)):
+        theirs = select(HouseholdMember.user_id).where(
+            HouseholdMember.household_id == other,
+            HouseholdMember.role.in_(ACCESS_ROLES),
+        )
+        found = session.scalar(
+            select(ExpenseGroup.id)
+            .join(ExpenseGroupPerson, ExpenseGroupPerson.group_id == ExpenseGroup.id)
+            .join(
+                HouseholdMember,
+                (HouseholdMember.household_id == ExpenseGroupPerson.household_id)
+                & (HouseholdMember.user_id == ExpenseGroupPerson.user_id),
+            )
+            .where(
+                ExpenseGroup.household_id == home,
+                ExpenseGroup.status == "open",
+                HouseholdMember.role == LINKED_ROLE,
+                ExpenseGroupPerson.user_id.in_(theirs),
+            )
+            .limit(1)
+        )
+        if found is not None:
+            return True
+    return False

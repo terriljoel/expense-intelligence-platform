@@ -120,6 +120,7 @@ class ReceiptResponse(BaseModel):
     updated_at: datetime
     split_type: str | None = None
     bill_split: list[BillSplitInputResponse] = []
+    group_id: UUID | None = None  # specs/groups GR4
 
 
 ReceiptLineType = Literal[

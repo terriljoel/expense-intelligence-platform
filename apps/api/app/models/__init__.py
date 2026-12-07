@@ -17,6 +17,11 @@ from app.models.receipt_capture import ReceiptCapture
 from app.models.recurring import RecurringExpense
 from app.models.split import ReceiptBillSplit, ReceiptItemShare, Settlement
 from app.models.household_link import HouseholdLink
+from app.models.expense_group import (
+    ExpenseGroup,
+    ExpenseGroupPerson,
+    ReceiptShareHousehold,
+)
 from app.models.user import User
 
 __all__ = [
@@ -44,6 +49,9 @@ __all__ = [
     "RecurringExpense",
     "Settlement",
     "HouseholdLink",
+    "ExpenseGroup",
+    "ExpenseGroupPerson",
+    "ReceiptShareHousehold",
     "User",
     "UserCredential",
 ]

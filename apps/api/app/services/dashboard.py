@@ -9,7 +9,7 @@ from typing import Any
 from io import StringIO
 from uuid import UUID
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
@@ -20,7 +20,6 @@ from app.models import (
     Product,
     Receipt,
     ReceiptItem,
-    ReceiptItemShare,
     User,
 )
 from app.services.product_scope import is_product_line
@@ -38,6 +37,11 @@ from app.services.money import round_money
 from app.services.household import HouseholdMemberNotFoundError
 from app.services.household_link import LINKED_ROLE, ever_linked_household_ids
 from app.services.settlement import household_balances, receipt_consumption
+from app.services.share_household import (
+    candidate_receipts_filter,
+    has_choices,
+    share_households,
+)
 
 
 ZERO = Decimal("0.00")
@@ -102,28 +106,17 @@ def _counted_shares(
 ) -> list[tuple[Receipt, dict[UUID, Decimal]]]:
     """Per approved receipt, the shares that are this household's spending.
 
-    Our receipts count every share except those of linked people (they
-    belong to their own household). Receipts of linked households count
-    the shares of our people who are linked there (cross-household X13).
-    Someone who is a real member of both households is only counted in
-    their own right, never through a link. The shares come from
-    `receipt_consumption`, as in the balances (spec D1).
+    Each share counts in exactly one household (specs/groups GR15): the one
+    its person chose, else the receipt's household for its own people, else
+    a linked person's own household (cross-household X13). Our receipts are
+    always listed, even when every share counts elsewhere. The shares come
+    from `receipt_consumption`, as in the balances (spec D1).
     """
-    roles: dict[UUID, str] = {
-        user_id: role
-        for user_id, role in session.execute(
-            select(HouseholdMember.user_id, HouseholdMember.role).where(
-                HouseholdMember.household_id == household_id
-            )
-        )
-    }
-    ours = {user_id for user_id, role in roles.items() if role != LINKED_ROLE}
-
-    def approved(household: UUID) -> Select[tuple[Receipt]]:
-        return (
+    receipts = list(
+        session.scalars(
             select(Receipt)
             .where(
-                Receipt.household_id == household,
+                candidate_receipts_filter(session, household_id),
                 Receipt.status == "approved",
                 Receipt.currency == currency,
                 Receipt.purchase_date >= start,
@@ -134,40 +127,18 @@ def _counted_shares(
                 selectinload(Receipt.items).selectinload(ReceiptItem.shares),
             )
         )
-
+    )
+    consumption = {receipt.id: receipt_consumption(receipt) for receipt in receipts}
+    owners = share_households(session, receipts, consumption)
     rows: list[tuple[Receipt, dict[UUID, Decimal]]] = []
-    for receipt in session.scalars(approved(household_id)):
+    for receipt in receipts:
         shares = {
             user_id: amount
-            for user_id, amount in receipt_consumption(receipt).items()
-            if roles.get(user_id) != LINKED_ROLE
+            for user_id, amount in consumption[receipt.id].items()
+            if owners.get((receipt.id, user_id)) == household_id
         }
-        rows.append((receipt, shares))
-    for other in ever_linked_household_ids(session, household_id):
-        linked_there = set(
-            session.scalars(
-                select(HouseholdMember.user_id).where(
-                    HouseholdMember.household_id == other,
-                    HouseholdMember.role == LINKED_ROLE,
-                    HouseholdMember.user_id.in_(ours),
-                )
-            )
-        )
-        if not linked_there:
-            continue
-        shared = (
-            select(ReceiptItem.receipt_id)
-            .join(ReceiptItemShare, ReceiptItemShare.receipt_item_id == ReceiptItem.id)
-            .where(ReceiptItemShare.user_id.in_(linked_there))
-        )
-        for receipt in session.scalars(approved(other).where(Receipt.id.in_(shared))):
-            shares = {
-                user_id: amount
-                for user_id, amount in receipt_consumption(receipt).items()
-                if user_id in linked_there
-            }
-            if shares:
-                rows.append((receipt, shares))
+        if shares or receipt.household_id == household_id:
+            rows.append((receipt, shares))
     return rows
 
 
@@ -229,14 +200,17 @@ def build_dashboard(
 ) -> DashboardResponse:
     """The household dashboard, or one person's share of it (spec D7).
 
-    A household that has (or had) a link counts shares instead of receipt
-    totals, so shared receipts count on each side at its people's share
-    (cross-household X13). Without links the SQL view is used unchanged.
+    A household that has (or had) a link, or whose people moved shares in
+    or out (specs/groups GR15), counts shares instead of receipt totals, so
+    shared receipts count on each side at its people's share (X13). Without
+    either the SQL view is used unchanged.
     """
     view = _household_dashboard(
         session, household_id=household_id, year=year, month=month
     )
-    if ever_linked_household_ids(session, household_id):
+    if ever_linked_household_ids(session, household_id) or has_choices(
+        session, household_id
+    ):
         updates = _share_updates(
             session, view, household_id, lambda shares: sum(shares.values(), ZERO)
         )

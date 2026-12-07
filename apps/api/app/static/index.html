@@ -6,8 +6,9 @@
     <meta name="theme-color" content="#18392b" />
     <title>Expense Intelligence</title>
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/static/styles.css?v=20261207-linked-households" />
-    <script src="/static/app.js?v=20261207-linked-households" defer></script>
+    <link rel="stylesheet" href="/static/styles.css?v=20261207-groups" />
+    <script src="/static/app.js?v=20261207-groups" defer></script>
+    <script src="/static/js/groups.js?v=20261207-groups" defer></script>
     <script src="/static/js/product-intelligence.js?v=20260805-product-knowledge" defer></script>
   </head>
   <body>
@@ -64,6 +65,7 @@
         <button class="nav-button active" data-view="dashboard">Dashboard</button>
         <button class="nav-button" data-view="receipts">Receipts</button>
         <button class="nav-button" data-view="balances">Balances</button>
+        <button class="nav-button" data-view="groups">Groups</button>
         <button class="nav-button" data-view="products">Product Insights</button>
         <button class="nav-button" data-view="income">Income</button>
         <button class="nav-button" data-view="members">Members</button>
@@ -251,6 +253,17 @@
               <button id="reopen-receipt" class="secondary" type="button">Reopen for editing</button>
               <button id="void-receipt" class="danger">Void receipt</button>
             </div>
+          </section>
+
+          <section id="receipt-group-card" class="card">
+            <div class="section-heading"><div><h2>Group</h2><p class="muted">Put this receipt into a trip or event. Group bills are settled in the group, not in household balances.</p></div></div>
+            <form id="receipt-group-form" class="compact-form">
+              <div class="inline-fields">
+                <label>Group<select name="group_id"><option value="">No group</option></select></label>
+                <label id="receipt-my-share-label" hidden>My share counts in<select name="my_share_household_id"></select></label>
+              </div>
+              <div class="form-actions"><button class="secondary" type="submit">Save</button></div>
+            </form>
           </section>
 
           <section id="split-card" class="card">
@@ -450,6 +463,102 @@
             <div id="settlement-list" class="line-list"></div>
           </section>
         </div>
+      </section>
+
+      <section id="groups-view" class="view" hidden>
+        <div id="group-index">
+          <div class="page-heading">
+            <div><p class="eyebrow">Shared costs</p><h1>Groups</h1></div>
+          </div>
+          <p class="muted balance-intro">Trips, events and shared flats, with people from your household and linked households. Each bill counts in your dashboard only at your share.</p>
+          <div class="two-column">
+            <section class="card">
+              <div class="section-heading"><h2>Your groups</h2><span id="group-count" class="muted"></span></div>
+              <div id="group-list" class="line-list"></div>
+            </section>
+            <section class="card">
+              <h2>New group</h2>
+              <form id="group-create-form" class="compact-form">
+                <div class="inline-fields">
+                  <label>Name<input name="name" maxlength="120" placeholder="Lisbon trip" required /></label>
+                  <label>Kind<select name="kind"><option value="trip">Trip</option><option value="event">Event</option><option value="flat">Shared flat</option><option value="other">Other</option></select></label>
+                </div>
+                <div class="inline-fields">
+                  <label>Starts<input name="starts_on" type="date" /></label>
+                  <label>Ends<input name="ends_on" type="date" /></label>
+                </div>
+                <label>Currency<input name="currency" minlength="3" maxlength="3" pattern="[A-Za-z]{3}" required /></label>
+                <div class="form-actions"><button class="primary" type="submit">Create group</button></div>
+              </form>
+            </section>
+          </div>
+        </div>
+
+        <article id="group-detail" hidden>
+          <button id="back-to-groups" class="back-button">← All groups</button>
+          <div class="page-heading">
+            <div><p id="group-kind" class="eyebrow">Group</p><h1 id="group-name">Group</h1><p id="group-meta" class="muted"></p></div>
+            <div class="action-row"><span id="group-status" class="status">Open</span><button id="group-toggle-status" class="secondary" type="button">Close group</button><button id="group-delete" class="danger" type="button">Delete</button></div>
+          </div>
+          <section class="card">
+            <div class="section-heading"><h2>People</h2><span id="group-people-count" class="muted"></span></div>
+            <div id="group-people" class="group-people"></div>
+            <form id="group-person-form" class="compact-form group-inline-form" hidden>
+              <label>Add a person<select name="user_id" required></select></label>
+              <button class="secondary" type="submit">Add</button>
+            </form>
+            <form id="group-my-share-form" class="compact-form group-inline-form" hidden>
+              <label>My shares in this group count in<select name="household_id"></select></label>
+              <button class="secondary" type="submit">Save</button>
+            </form>
+          </section>
+          <div id="group-kpis" class="dashboard-kpis"></div>
+          <div class="group-columns">
+            <section class="card">
+              <div class="section-heading"><h2>Bills</h2><span id="group-bill-count" class="muted"></span></div>
+              <div class="table-scroll"><table class="group-bills"><thead><tr><th scope="col">Date</th><th scope="col">Bill</th><th scope="col">Paid by</th><th scope="col">Split</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Your share</th></tr></thead><tbody id="group-bills"></tbody></table></div>
+              <p class="muted field-hint">To split a scanned receipt line by line, open it under Receipts and choose this group there.</p>
+            </section>
+            <section id="group-bill-card" class="card">
+              <h2>Add a bill</h2>
+              <form id="group-bill-form" class="compact-form">
+                <label>What<input name="description" maxlength="200" placeholder="Boat tour" required /></label>
+                <div class="inline-fields">
+                  <label>Amount<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required /></label>
+                  <label>Date<input name="purchase_date" type="date" required /></label>
+                </div>
+                <label id="group-record-in-label" hidden>Record in<select name="record_in_household_id"></select></label>
+                <div class="inline-fields">
+                  <label>Paid by<select name="payer_user_id" required></select></label>
+                  <label id="group-method-label">Paid with<select name="payment_method_id"></select></label>
+                </div>
+                <label>Category<select name="category" data-expense-category></select></label>
+                <fieldset class="segmented">
+                  <legend>Split</legend>
+                  <label><input type="radio" name="split_type" value="equal" checked /> Equal</label>
+                  <label><input type="radio" name="split_type" value="fixed" /> Amounts</label>
+                  <label><input type="radio" name="split_type" value="percentage" /> Percent</label>
+                </fieldset>
+                <div id="group-bill-people" class="split-members"></div>
+                <p id="group-bill-hint" class="split-hint muted" aria-live="polite"></p>
+                <div class="form-actions"><button class="primary" type="submit">Add bill</button></div>
+              </form>
+            </section>
+          </div>
+          <div class="group-columns">
+            <section class="card">
+              <div class="section-heading"><h2>Who is up or down</h2><span class="chart-legend"><i class="income-dot"></i>Gets back <i class="expense-dot"></i>Owes</span></div>
+              <div id="group-chart" class="group-chart"></div>
+              <p id="group-household-totals" class="muted"></p>
+            </section>
+            <section class="card">
+              <h2>Settle up</h2>
+              <p class="muted">The fewest payments that square the group. Group money is settled here, not in household balances.</p>
+              <div id="group-suggestions" class="line-list"></div>
+              <details class="group-settled"><summary>Recorded payments</summary><div id="group-settlements" class="line-list"></div></details>
+            </section>
+          </div>
+        </article>
       </section>
 
       <section id="members-view" class="view" hidden>
