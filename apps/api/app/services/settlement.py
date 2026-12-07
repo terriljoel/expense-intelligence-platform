@@ -163,6 +163,32 @@ def delete_settlement(
     )
 
 
+def receipt_consumption(receipt: Receipt) -> dict[UUID, Decimal]:
+    """Each person's share of one receipt; the shares sum to what was paid.
+
+    Split lines count their shares; unsplit lines, and any gap between
+    payments and lines, go to the payers pro rata (R5). Needs the receipt's
+    payments and its items' shares loaded.
+    """
+    payments = [(p.user_id, p.amount) for p in receipt.payments]
+    if not payments:
+        return {}  # cannot be approved; nobody paid, nobody owes
+    consumed: dict[UUID, Decimal] = defaultdict(Decimal)
+    for item in receipt.items:
+        if item.split_type is None:
+            shares = payer_shares(item.line_total, payments)
+        else:
+            shares = {share.user_id: share.amount for share in item.shares}
+        for user_id, amount in shares.items():
+            consumed[user_id] += amount
+    paid_total = sum((amount for _, amount in payments), Decimal(0))
+    gap = paid_total - sum(item.line_total for item in receipt.items)
+    if gap:
+        for user_id, amount in payer_shares(gap, payments).items():
+            consumed[user_id] += amount
+    return dict(consumed)
+
+
 def household_balances(
     session: Session, *, household_id: UUID
 ) -> list[CurrencyBalance]:
@@ -198,25 +224,9 @@ def household_balances(
         )
     )
     for receipt in receipts:
-        payments = [(p.user_id, p.amount) for p in receipt.payments]
-        if not payments:
-            continue  # cannot be approved; nobody paid, nobody owes
-        consumed: dict[UUID, Decimal] = defaultdict(Decimal)
-        for item in receipt.items:
-            if item.split_type is None:
-                shares = payer_shares(item.line_total, payments)
-            else:
-                shares = {share.user_id: share.amount for share in item.shares}
-            for user_id, amount in shares.items():
-                consumed[user_id] += amount
-        paid_total = sum((amount for _, amount in payments), Decimal(0))
-        gap = paid_total - sum(item.line_total for item in receipt.items)
-        if gap:
-            for user_id, amount in payer_shares(gap, payments).items():
-                consumed[user_id] += amount
-        for user_id, amount in payments:
-            row(receipt.currency, user_id).paid += amount
-        for user_id, amount in consumed.items():
+        for payment in receipt.payments:
+            row(receipt.currency, payment.user_id).paid += payment.amount
+        for user_id, amount in receipt_consumption(receipt).items():
             row(receipt.currency, user_id).consumed += amount
 
     for settlement in list_settlements(session, household_id=household_id):

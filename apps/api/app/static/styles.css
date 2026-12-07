@@ -312,3 +312,5 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 .balance-intro { margin: -12px 0 18px; }
 #split-totals:not(:empty) { margin-bottom: 4px; }
 .field-hint { margin: -4px 0 0; font-size: .8rem; }
+.member-spend-bar { display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: #4f8c68; }
+.check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; white-space: nowrap; }

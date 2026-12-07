@@ -8,13 +8,23 @@ from io import StringIO
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from app.models import Household, IncomeEntry, Merchant, Product, Receipt, ReceiptItem
+from app.models import (
+    Household,
+    HouseholdMember,
+    IncomeEntry,
+    Merchant,
+    Product,
+    Receipt,
+    ReceiptItem,
+    User,
+)
 from app.services.product_scope import is_product_line
 from app.schemas.dashboard import (
     DashboardCategory,
     DashboardBreakdown,
+    DashboardMemberSpend,
     DashboardMerchant,
     DashboardProduct,
     DashboardResponse,
@@ -22,6 +32,7 @@ from app.schemas.dashboard import (
     DashboardTrendPoint,
 )
 from app.services.money import round_money
+from app.services.settlement import receipt_consumption
 
 
 ZERO = Decimal("0.00")
@@ -74,6 +85,66 @@ def _merchant_rows(
         )
         for row in rows
     ]
+
+
+def _member_spending(
+    session: Session,
+    *,
+    household_id: UUID,
+    currency: str,
+    start: date,
+    end: date,
+) -> list[DashboardMemberSpend]:
+    """Each person's share of the period's approved receipts (spec D1).
+
+    Uses the same shares as the balances, so the amounts sum to the
+    period's approved total. Highest first; guests are marked.
+    """
+    receipts = session.scalars(
+        select(Receipt)
+        .where(
+            Receipt.household_id == household_id,
+            Receipt.status == "approved",
+            Receipt.currency == currency,
+            Receipt.purchase_date >= start,
+            Receipt.purchase_date < end,
+        )
+        .options(
+            selectinload(Receipt.payments),
+            selectinload(Receipt.items).selectinload(ReceiptItem.shares),
+        )
+    )
+    spent: dict[UUID, Decimal] = {}
+    for receipt in receipts:
+        for user_id, amount in receipt_consumption(receipt).items():
+            spent[user_id] = spent.get(user_id, ZERO) + amount
+    if not spent:
+        return []
+    people = {
+        membership.user_id: (user.display_name, membership.role, membership.is_active)
+        for membership, user in session.execute(
+            select(HouseholdMember, User)
+            .join(User, User.id == HouseholdMember.user_id)
+            .where(
+                HouseholdMember.household_id == household_id,
+                HouseholdMember.user_id.in_(spent),
+            )
+        )
+    }
+    rows = []
+    for user_id, amount in spent.items():
+        name, role, active = people.get(user_id, (None, None, False))
+        rows.append(
+            DashboardMemberSpend(
+                user_id=str(user_id),
+                display_name=name,
+                is_guest=role == "guest",
+                is_active=active,
+                amount=_money(amount),
+            )
+        )
+    rows.sort(key=lambda row: (-row.amount, row.display_name or "", row.user_id))
+    return rows
 
 
 def build_dashboard(
@@ -357,6 +428,13 @@ def build_dashboard(
         grocery_families=families,
         daily_spending=daily_spending,
         weekly_spending=weekly_spending,
+        member_spending=_member_spending(
+            session,
+            household_id=household_id,
+            currency=currency,
+            start=month_start,
+            end=month_end,
+        ),
     )
 
 

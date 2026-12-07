@@ -1,6 +1,6 @@
 # Spec: Spending per member, product scope, discounts
 
-Status: Approved (2026-12-07, from the user's answers)   ·   Owner: project owner   ·   Date: 2026-12-07
+Status: Implemented, awaiting manual check of D2 and D4 (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
 Source: user request 2026-12-07.
 
 ## Problem & goal
@@ -18,12 +18,12 @@ Source: user request 2026-12-07.
 ## Requirements & acceptance criteria
 | ID | Requirement | Acceptance criteria (testable) | Test(s) |
 |----|-------------|--------------------------------|---------|
-| D1 | Spending per member | WHEN the dashboard is read for a month THE SYSTEM SHALL return each person's share of that month's approved receipts in the dashboard currency, highest first; the shares sum to the month's approved receipt total for that currency. Guests are included and marked, so the UI can hide them | tbd |
+| D1 | Spending per member | WHEN the dashboard is read for a month THE SYSTEM SHALL return each person's share of that month's approved receipts in the dashboard currency, highest first; the shares sum to the month's approved receipt total for that currency. Guests are included and marked, so the UI can hide them | `tests/test_member_spending.py` |
 | D2 | Guests optional | WHEN the dashboard shows spending per member THE SYSTEM SHALL hide guests by default and offer a toggle to include them | manual |
 | D3 | Product scope | Product Insights (counts and list) and the dashboard's top items SHALL include only product lines of receipts outside the bill categories | `tests/test_product_scope.py` |
 | D4 | Enter a discount | WHEN a user adds or edits a line of type Discount with a positive amount THE UI SHALL store it as negative (2.00 → −2.00) | manual |
-| D5 | OCR discount sign | WHEN OCR reads a line whose amount is printed with a trailing or leading minus, or whose text is a discount word (Rabatt, Preisvorteil, Nachlass, Ersparnis, Coupon, Gutschein, Discount), THE SYSTEM SHALL treat its amount as negative | tbd |
-| D6 | OCR discount merge | WHEN an OCR discount line follows a product line THE SYSTEM SHALL subtract it from that product's total (and unit price) instead of keeping a separate line; a discount with no product above stays a discount line; a discount larger than the item stays a separate line | tbd |
+| D5 | OCR discount sign | WHEN OCR reads a line whose amount is printed with a trailing or leading minus, or whose text is a discount word (Rabatt, Preisvorteil, Nachlass, Ersparnis, Coupon, Gutschein, Discount), THE SYSTEM SHALL treat its amount as negative | `tests/test_ocr_discounts.py` |
+| D6 | OCR discount merge | WHEN an OCR discount line follows a product line THE SYSTEM SHALL subtract it from that product's total (and unit price) instead of keeping a separate line; a discount with no product above stays a discount line; a discount larger than the item stays a separate line | `tests/test_ocr_discounts.py` |
 
 ## Non-goals
 - Changing how receipts are categorised or suggesting a category from OCR.

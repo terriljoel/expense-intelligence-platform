@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#18392b" />
     <title>Expense Intelligence</title>
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/static/styles.css?v=20261207-guest-members" />
-    <script src="/static/app.js?v=20261207-guest-members" defer></script>
+    <link rel="stylesheet" href="/static/styles.css?v=20261207-member-spending" />
+    <script src="/static/app.js?v=20261207-member-spending" defer></script>
     <script src="/static/js/product-intelligence.js?v=20260805-product-knowledge" defer></script>
   </head>
   <body>
@@ -104,6 +104,10 @@
           <section class="card chart-card">
             <div class="section-heading"><div><p class="eyebrow">Where money went</p><h2>Top merchants</h2></div><select id="merchant-period"><option value="month">Month</option><option value="year">Year</option></select></div>
             <div id="top-merchants-chart" class="rank-list"></div>
+          </section>
+          <section class="card chart-card">
+            <div class="section-heading"><div><p class="eyebrow">Who spent it</p><h2>Spending per member</h2></div><label class="check-inline"><input id="member-spending-guests" type="checkbox" /> Include guests</label></div>
+            <div id="member-spending-chart" class="rank-list"></div>
           </section>
           <section class="card chart-card dashboard-span-2">
             <div class="section-heading"><div><p class="eyebrow">Shopping habits</p><h2>Most purchased products</h2></div><span class="muted">Ranked by purchase frequency</span></div>

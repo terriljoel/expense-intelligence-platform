@@ -493,6 +493,7 @@ function renderDashboard() {
   renderTrendChart(data);
   renderCategoryChart(data);
   renderMerchantChart();
+  renderMemberSpending();
   renderProducts(data);
   renderGroceryFamilies(data);
   renderSpendingPattern(data);
@@ -534,6 +535,16 @@ function renderMerchantChart() {
   const period = $("#merchant-period").value;
   const merchants = period === "year" ? data.top_merchants_year : data.top_merchants_month;
   $("#top-merchants-chart").innerHTML = merchants.length ? merchants.map((merchant, index) => `<div class="rank-item"><span class="rank-number">${index + 1}</span><span class="rank-copy"><strong>${escapeHtml(merchant.name)}</strong><small>${merchant.receipt_count} receipt${merchant.receipt_count === 1 ? "" : "s"}${merchant.address ? ` · ${escapeHtml(merchant.address)}` : ""}</small></span><strong>${money(merchant.amount, data.currency)}</strong></div>`).join("") : `<div class="chart-empty">No merchant spending in this period.</div>`;
+}
+
+// Each person's share of the month's approved receipts, highest first (spec D1, D2).
+function renderMemberSpending() {
+  const data = state.dashboard;
+  if (!data) return;
+  const includeGuests = $("#member-spending-guests").checked;
+  const rows = data.member_spending.filter((row) => includeGuests || !row.is_guest);
+  const maximum = Math.max(1, ...rows.map((row) => Number(row.amount)));
+  $("#member-spending-chart").innerHTML = rows.length ? rows.map((row, index) => `<div class="rank-item"><span class="rank-number">${index + 1}</span><span class="rank-copy"><strong>${escapeHtml(row.display_name || "Unknown member")}${row.is_guest ? ' <small class="muted">guest</small>' : ""}${row.is_active ? "" : ' <small class="muted">former</small>'}</strong><i class="member-spend-bar" style="width:${Math.max(2, Number(row.amount) / maximum * 100)}%"></i></span><strong>${money(row.amount, data.currency)}</strong></div>`).join("") : `<div class="chart-empty">No approved spending for this month.</div>`;
 }
 
 function renderProducts(data) {
@@ -1061,6 +1072,7 @@ function bindEvents() {
   $$(".nav-button[data-view]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view)));
   $("#dashboard-period-form").addEventListener("change", () => loadDashboard().catch((error) => notify(error.message, true)));
   $("#merchant-period").addEventListener("change", renderMerchantChart);
+  $("#member-spending-guests").addEventListener("change", renderMemberSpending);
   $("#spending-pattern-period").addEventListener("change", () => renderSpendingPattern(state.dashboard));
   $("#receipt-search-form").addEventListener("submit", async (event) => { event.preventDefault(); await loadReceipts(); });
   $("[data-clear-receipt-search]").addEventListener("click", async () => { $("#receipt-search-form").reset(); await loadReceipts(); });
