@@ -1,6 +1,6 @@
 # Spec: Guest members (people without a login)
 
-Status: Draft   ·   Owner: project owner   ·   Date: 2026-12-07
+Status: Approved (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
 Source: bill-splitting follow-up (`specs/bill-splitting/spec.md`, "Proposed follow-ups"); user request 2026-12-07: "add expense to a third person who is not using the app, for my reference".
 
 ## Problem & goal
@@ -49,7 +49,7 @@ A guest is a `User` with no email and no credential (so login is impossible) and
 - The owner count and "last owner" rules ignore guests.
 
 ## Open questions
-- [ ] none yet; please review G1–G12 and approve.
+- [x] none; G1–G12 approved by the user 2026-12-07.
 
 ## Proposed follow-ups (not in this feature)
 - Claim a guest: an invitation can name a guest, and accepting it turns the guest into the new account with all history.
