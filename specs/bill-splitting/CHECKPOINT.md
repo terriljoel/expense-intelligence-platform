@@ -1,10 +1,8 @@
 # Checkpoint: bill splitting (updated 2026-12-07)
 
 ## Where we are
-- **Branch:** `feat/bill-splitting`, stacked on `refactor/owner-scope-predicate` (Tier 3, tasks 12–17). Local only, not pushed.
-- **Refactor branch:** pushed to origin, **PR not opened yet** (`gh` isn't installed). Open it here:
-  https://github.com/terriljoel/expense-intelligence-platform/compare/main...refactor/owner-scope-predicate?expand=1
-  The PR description was drafted in the session scratchpad, which may be gone; ask Claude to regenerate it. Merging to `main` deploys to production.
+- **Branch:** `feat/bill-splitting`, based on `main` (via the merged Tier 3 branch). Local only, not pushed.
+- **Refactor branch:** merged into `main` as PR #3 (merge `33338de`, checked 2026-12-07). The merge adds nothing beyond `450b93d`, so this branch needs no rebase; a PR to `main` shows only the bill-splitting commits.
 - **Phase:** B (build). Spec **Approved** 2026-12-07 (Q1: settle-ups by a party or an admin; Q2: apply-to-all accepts fixed, 422 unless it fits every line; Q3: UI in this branch).
 - **Done:** step 1 (model + migration `024_bill_splitting`, `tests/test_split_models.py`); step 2 (pure maths `compute_shares`/`payer_shares`/`compute_bill_shares` in `app/services/split.py`, `tests/test_split_math.py`).
 - Step 3 done: split service (`app/services/split.py`), routes `app/api/routes/splits.py` (`PUT/DELETE /receipts/{id}/items/{item_id}/split`, `PUT/DELETE /receipts/{id}/split`), item/receipt responses show splits, line changes re-sync via `receipt._resync_splits`, audit types `item_split_*`/`bill_split_*` added in 024. Tests: `tests/test_splits_api.py`.
@@ -28,7 +26,7 @@
 4. ~~**Balances + settle-ups:**~~ done. service + routes (R12–R16). Invariant: the nets in each currency sum to 0.00.
    Also add `settlements` to the household data reset (`services/maintenance.py` delete + counts) with a test; shares already go with receipts via the FK cascade.
 5. ~~**UI:**~~ done (awaiting the user's visual check). split editor + Balances view in `app/static` (R17, if Q3 = same branch).
-6. Tick the spec criteria, open a PR (rebase onto `main` once the refactor PR has merged).
+6. Tick the spec criteria after the user's visual check of R17, push, open a PR to `main` (no rebase needed). Merging deploys to production and runs migration 024 on Neon.
 
 ## How to resume tomorrow
 - Say: "continue bill splitting from specs/bill-splitting/CHECKPOINT.md".
