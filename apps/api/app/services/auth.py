@@ -19,6 +19,7 @@ from app.models import (
     User,
     UserCredential,
 )
+from app.models.household import ACCESS_ROLES
 
 
 SESSION_COOKIE_NAME = "expense_session"
@@ -122,6 +123,7 @@ def authenticate_password(
         .where(
             HouseholdMember.user_id == user.id,
             HouseholdMember.is_active.is_(True),
+            HouseholdMember.role.in_(ACCESS_ROLES),
         )
         .order_by(
             case(
@@ -174,6 +176,7 @@ def resolve_auth_session(
             AuthSession.token_hash == hash_token(token),
             AuthSession.expires_at > datetime.now(UTC),
             HouseholdMember.is_active.is_(True),
+            HouseholdMember.role.in_(ACCESS_ROLES),
         )
     ).one_or_none()
     if row is None:
@@ -212,6 +215,7 @@ def list_user_households(
             .where(
                 HouseholdMember.user_id == user_id,
                 HouseholdMember.is_active.is_(True),
+                HouseholdMember.role.in_(ACCESS_ROLES),
             )
             .order_by(Household.name, Household.id)
         ).all()
@@ -251,7 +255,7 @@ def switch_auth_session_household(
     )
     if membership is None:
         raise HouseholdAccessError
-    if not membership.is_active:
+    if not membership.is_active or membership.role not in ACCESS_ROLES:
         raise HouseholdAccessError
     auth_session = session.scalar(
         select(AuthSession)

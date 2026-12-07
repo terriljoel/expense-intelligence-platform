@@ -44,12 +44,16 @@ class AuditEvent(Base):
             "'item_split_set', 'item_split_cleared', "
             "'bill_split_set', 'bill_split_cleared', "
             "'settlement_created', 'settlement_deleted', "
-            "'guest_added', 'guest_renamed', 'guest_removed')",
+            "'guest_added', 'guest_renamed', 'guest_removed', "
+            "'link_requested', 'link_accepted', 'link_declined', "
+            "'link_cancelled', 'link_unlinked')",
             name="audit_events_type_valid",
         ),
         CheckConstraint(
             "receipt_id IS NOT NULL OR settlement_id IS NOT NULL "
-            "OR event_type IN ('guest_added', 'guest_renamed', 'guest_removed')",
+            "OR event_type IN ('guest_added', 'guest_renamed', 'guest_removed', "
+            "'link_requested', 'link_accepted', 'link_declined', "
+            "'link_cancelled', 'link_unlinked')",
             name="audit_events_subject_present",
         ),
         Index(

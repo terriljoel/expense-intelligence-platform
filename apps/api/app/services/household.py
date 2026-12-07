@@ -4,6 +4,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models import AuthSession, Household, HouseholdMember, UserCredential
+from app.models.household import ACCESS_ROLES
 from app.services.auth import password_hash
 
 
@@ -101,8 +102,9 @@ def update_member_role(
         household_id=household_id,
         user_id=target_user_id,
     )
-    if target.role == "guest":
-        raise HouseholdMemberNotFoundError  # guests have no role to change (G5)
+    if target.role not in ACCESS_ROLES:
+        # Guests (G5) and linked people (cross-household X6) have no role here.
+        raise HouseholdMemberNotFoundError
     if target.role == "owner" and new_role != "owner":
         _ensure_not_last_owner(
             session,
@@ -177,8 +179,9 @@ def reset_member_password(
     membership = _active_member_for_update(
         session, household_id=household_id, user_id=user_id
     )
-    if membership.role == "guest":
-        raise HouseholdMemberNotFoundError  # guests never get a login (G5)
+    if membership.role not in ACCESS_ROLES:
+        # Guests never log in (G5); linked people log in to their own household.
+        raise HouseholdMemberNotFoundError
     credential = session.get(UserCredential, user_id)
     if credential is None:
         raise PasswordLoginNotConfiguredError
