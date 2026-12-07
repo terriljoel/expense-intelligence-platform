@@ -1,0 +1,23 @@
+Copyright (c) 2026 Terril Joel Nazareth. All rights reserved.
+
+This repository and everything in it (source code, documentation, designs and
+other material) is proprietary. It is published for viewing only.
+
+No licence is granted. Without prior written permission from the copyright
+holder you may not use, copy, modify, merge, publish, distribute, sublicense,
+sell, host or deploy this software or any part of it, nor create derivative
+works from it.
+
+The only exception is what the GitHub Terms of Service allow for public
+repositories: viewing the repository on GitHub and forking it within GitHub.
+That does not grant any other right.
+
+Third-party software that this project uses (for example the Python packages
+listed in apps/api/requirements.txt) stays under its own licence.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR ITS USE.
+
+For permission requests, contact the copyright holder through GitHub.

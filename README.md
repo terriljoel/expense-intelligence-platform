@@ -190,3 +190,7 @@ python -m ruff check .
 
 - `pytest` runs the automated API and UI-serving tests.
 - `ruff check .` checks Python formatting and common code problems.
+
+## Licence
+
+All rights reserved. The code is published for viewing only; see [LICENSE](LICENSE).
