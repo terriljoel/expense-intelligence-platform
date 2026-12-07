@@ -15,6 +15,7 @@ from app.models.product import (
 from app.models.receipt import Receipt, ReceiptItem, ReceiptPayment
 from app.models.receipt_capture import ReceiptCapture
 from app.models.recurring import RecurringExpense
+from app.models.split import ReceiptItemShare, Settlement
 from app.models.user import User
 
 __all__ = [
@@ -36,8 +37,10 @@ __all__ = [
     "Receipt",
     "ReceiptCapture",
     "ReceiptItem",
+    "ReceiptItemShare",
     "ReceiptPayment",
     "RecurringExpense",
+    "Settlement",
     "User",
     "UserCredential",
 ]

@@ -28,6 +28,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.household import Household
+    from app.models.split import ReceiptItemShare
 
 
 class Receipt(Base):
@@ -226,6 +227,10 @@ class ReceiptItem(Base):
             "product_match_confidence IS NULL OR (product_match_confidence >= 0 AND product_match_confidence <= 1)",
             name="receipt_items_product_match_confidence_valid",
         ),
+        CheckConstraint(
+            "split_type IS NULL OR split_type IN ('equal', 'percentage', 'fixed')",
+            name="receipt_items_split_type_valid",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -252,6 +257,8 @@ class ReceiptItem(Base):
     quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
     line_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    # NULL = unsplit: the line belongs to the receipt's payers (spec R5).
+    split_type: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -263,6 +270,12 @@ class ReceiptItem(Base):
     )
 
     receipt: Mapped[Receipt] = relationship(back_populates="items")
+    shares: Mapped[list[ReceiptItemShare]] = relationship(
+        back_populates="item",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="ReceiptItemShare.user_id",
+    )
 
 
 class ReceiptPayment(Base):

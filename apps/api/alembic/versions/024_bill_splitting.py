@@ -1,0 +1,127 @@
+"""Bill splitting: line split type, per-member shares and settle-ups."""
+
+from collections.abc import Sequence
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+
+
+revision: str = "024_bill_splitting"
+down_revision: str | None = "023_login_failures"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def _uuid_pk() -> sa.Column:
+    return sa.Column(
+        "id",
+        postgresql.UUID(as_uuid=True),
+        primary_key=True,
+        server_default=sa.text("gen_random_uuid()"),
+    )
+
+
+def _created_at() -> sa.Column:
+    return sa.Column(
+        "created_at",
+        sa.DateTime(timezone=True),
+        nullable=False,
+        server_default=sa.func.now(),
+    )
+
+
+def upgrade() -> None:
+    op.add_column("receipt_items", sa.Column("split_type", sa.Text()))
+    op.create_check_constraint(
+        "receipt_items_split_type_valid",
+        "receipt_items",
+        "split_type IS NULL OR split_type IN ('equal', 'percentage', 'fixed')",
+    )
+
+    op.create_table(
+        "receipt_item_shares",
+        _uuid_pk(),
+        sa.Column("household_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("receipt_item_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("user_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("input_value", sa.Numeric(14, 2)),
+        sa.Column("amount", sa.Numeric(14, 2), nullable=False),
+        _created_at(),
+        sa.UniqueConstraint(
+            "receipt_item_id", "user_id", name="receipt_item_shares_user_unique"
+        ),
+        sa.ForeignKeyConstraint(
+            ["receipt_item_id", "household_id"],
+            ["receipt_items.id", "receipt_items.household_id"],
+            name="receipt_item_shares_item_scope_fk",
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["household_id", "user_id"],
+            ["household_members.household_id", "household_members.user_id"],
+            name="receipt_item_shares_member_fk",
+        ),
+    )
+    op.create_index(
+        "receipt_item_shares_household_user_idx",
+        "receipt_item_shares",
+        ["household_id", "user_id"],
+    )
+
+    op.create_table(
+        "settlements",
+        _uuid_pk(),
+        sa.Column(
+            "household_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("households.id", name="settlements_household_fk"),
+            nullable=False,
+        ),
+        sa.Column("from_user_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("to_user_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("amount", sa.Numeric(14, 2), nullable=False),
+        sa.Column("currency", sa.String(3), nullable=False),
+        sa.Column("settled_on", sa.Date(), nullable=False),
+        sa.Column("note", sa.Text()),
+        sa.Column("created_by_user_id", postgresql.UUID(as_uuid=True), nullable=False),
+        _created_at(),
+        sa.ForeignKeyConstraint(
+            ["household_id", "from_user_id"],
+            ["household_members.household_id", "household_members.user_id"],
+            name="settlements_from_member_fk",
+        ),
+        sa.ForeignKeyConstraint(
+            ["household_id", "to_user_id"],
+            ["household_members.household_id", "household_members.user_id"],
+            name="settlements_to_member_fk",
+        ),
+        sa.ForeignKeyConstraint(
+            ["household_id", "created_by_user_id"],
+            ["household_members.household_id", "household_members.user_id"],
+            name="settlements_creator_member_fk",
+        ),
+        sa.CheckConstraint(
+            "from_user_id <> to_user_id", name="settlements_parties_differ"
+        ),
+        sa.CheckConstraint("amount > 0", name="settlements_amount_positive"),
+        sa.CheckConstraint(
+            "currency ~ '^[A-Z]{3}$'", name="settlements_currency_valid"
+        ),
+    )
+    op.create_index(
+        "settlements_household_settled_on_idx",
+        "settlements",
+        ["household_id", sa.text("settled_on DESC")],
+    )
+
+
+def downgrade() -> None:
+    op.drop_index("settlements_household_settled_on_idx", table_name="settlements")
+    op.drop_table("settlements")
+    op.drop_index(
+        "receipt_item_shares_household_user_idx", table_name="receipt_item_shares"
+    )
+    op.drop_table("receipt_item_shares")
+    op.drop_constraint("receipt_items_split_type_valid", "receipt_items", type_="check")
+    op.drop_column("receipt_items", "split_type")

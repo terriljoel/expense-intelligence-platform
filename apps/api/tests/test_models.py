@@ -20,8 +20,10 @@ from app.models import (
     Receipt,
     ReceiptCapture,
     ReceiptItem,
+    ReceiptItemShare,
     ReceiptPayment,
     RecurringExpense,
+    Settlement,
     User,
     UserCredential,
 )
@@ -38,6 +40,8 @@ def test_all_expected_tables_are_registered() -> None:
         "receipts",
         "receipt_items",
         "receipt_payments",
+        "receipt_item_shares",
+        "settlements",
         "receipt_captures",
         "recurring_expenses",
         "products",
@@ -81,8 +85,10 @@ def test_models_use_expected_table_names() -> None:
         Receipt,
         ReceiptCapture,
         ReceiptItem,
+        ReceiptItemShare,
         ReceiptPayment,
         RecurringExpense,
+        Settlement,
         UserCredential,
     )
 
