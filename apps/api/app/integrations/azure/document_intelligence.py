@@ -16,6 +16,7 @@ from app.services.ocr import (
     ReceiptSuggestions,
 )
 from app.services.money import round_money
+from app.services.ocr_discounts import amount_text_is_negative
 
 
 class AzureReceiptOcrProvider:
@@ -157,10 +158,7 @@ class AzureReceiptOcrProvider:
         direct = cls._field_value(field, "valueString", "value_string")
         if direct:
             return " ".join(str(direct).split())
-        content = getattr(field, "content", None)
-        getter = getattr(field, "get", None)
-        if content is None and getter is not None:
-            content = getter("content")
+        content = cls._content(field)
         if content:
             return ", ".join(
                 part.strip() for part in str(content).splitlines() if part.strip()
@@ -183,6 +181,16 @@ class AzureReceiptOcrProvider:
         rendered = ", ".join(str(value).strip() for value in values if value)
         return rendered or None
 
+    @staticmethod
+    def _content(field: Any) -> str | None:
+        if field is None:
+            return None
+        content = getattr(field, "content", None)
+        getter = getattr(field, "get", None)
+        if content is None and getter is not None:
+            content = getter("content")
+        return str(content) if content is not None else None
+
     @classmethod
     def _line_items(cls, fields: dict[str, Any]) -> tuple[OcrLineItem, ...]:
         item_fields = (
@@ -196,9 +204,15 @@ class AzureReceiptOcrProvider:
             )
             quantity = cls._number(values.get("Quantity"))
             unit_price, _ = cls._currency(values.get("Price"))
-            line_total, _ = cls._currency(values.get("TotalPrice"))
+            total_field = values.get("TotalPrice")
+            line_total, _ = cls._currency(total_field)
             if line_total is None and quantity is not None and unit_price is not None:
                 line_total = round_money(quantity * unit_price)
+            if line_total is not None and line_total > 0 and amount_text_is_negative(
+                cls._content(total_field)
+            ):
+                # Printed as "0,50-": Azure returns the amount without its sign.
+                line_total = -line_total
             if not description or line_total is None:
                 continue
             extracted.append(
