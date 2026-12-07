@@ -204,7 +204,7 @@ def list_groups(session: Session, *, actor: GroupActor) -> list[ExpenseGroup]:
     )
 
 
-def _own_household_names(session: Session, household_id: UUID) -> dict[UUID, str]:
+def own_household_names(session: Session, household_id: UUID) -> dict[UUID, str]:
     """For each person of the home household: the household they belong to."""
     home = session.get(Household, household_id)
     names = (
@@ -242,7 +242,7 @@ def _people(
         )
     else:
         query = query.where(HouseholdMember.user_id.in_(user_ids))
-    households = _own_household_names(session, group.household_id)
+    households = own_household_names(session, group.household_id)
     people = [
         GroupPersonView(
             user_id=user.id,

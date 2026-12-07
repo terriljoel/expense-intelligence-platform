@@ -90,8 +90,12 @@ def create_settlement(
     currency: str,
     settled_on: date,
     note: str | None,
+    group_id: UUID | None = None,
 ) -> Settlement:
-    """Record "from paid to"; only a party or a household admin may (R13)."""
+    """Record "from paid to"; only a party or a household admin may (R13).
+
+    `group_id`: a settle-up within an expense group (specs/groups GR8).
+    """
     if from_user_id == to_user_id:
         raise SettlementValidationError("A settle-up needs two different members")
     if not actor_is_admin and actor_user_id not in (from_user_id, to_user_id):
@@ -115,6 +119,7 @@ def create_settlement(
         currency=currency,
         settled_on=settled_on,
         note=note,
+        group_id=group_id,
         created_by_user_id=actor_user_id,
     )
     session.add(settlement)
@@ -231,9 +236,14 @@ def household_balances(
             )
         return ledger[user_id]
 
+    # Group money is settled within its group (specs/groups GR9).
     receipts = session.scalars(
         select(Receipt)
-        .where(Receipt.household_id == household_id, Receipt.status == "approved")
+        .where(
+            Receipt.household_id == household_id,
+            Receipt.status == "approved",
+            Receipt.group_id.is_(None),
+        )
         .options(
             selectinload(Receipt.payments),
             selectinload(Receipt.items).selectinload(ReceiptItem.shares),
@@ -246,6 +256,8 @@ def household_balances(
             row(receipt.currency, user_id).consumed += amount
 
     for settlement in list_settlements(session, household_id=household_id):
+        if settlement.group_id is not None:
+            continue
         row(
             settlement.currency, settlement.from_user_id
         ).settlements_sent += settlement.amount
@@ -316,6 +328,7 @@ def linked_balances(session: Session, *, household_id: UUID) -> list[LinkedBalan
             settlement
             for settlement in list_settlements(session, household_id=other_id)
             if {settlement.from_user_id, settlement.to_user_id} & ours
+            and settlement.group_id is None
         ]
         for balance in household_balances(session, household_id=other_id):
             mine = [
@@ -395,4 +408,5 @@ def _snapshot(settlement: Settlement) -> dict[str, object]:
         "amount": str(settlement.amount),
         "currency": settlement.currency,
         "settled_on": settlement.settled_on.isoformat(),
+        "group_id": str(settlement.group_id) if settlement.group_id else None,
     }

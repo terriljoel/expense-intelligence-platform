@@ -1029,6 +1029,11 @@ def approve_receipt(
     )
     if not reconciliation.is_reconciled:
         raise ReceiptNotReconciledError
+    if receipt.group_id is not None:
+        # Imported here: the group services import this module.
+        from app.services.group_bill import check_group_bill
+
+        check_group_bill(session, receipt)
 
     receipt.status = "approved"
     receipt.approved_at = func.now()

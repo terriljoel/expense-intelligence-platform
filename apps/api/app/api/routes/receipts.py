@@ -30,6 +30,10 @@ from app.schemas.payment import (
     ReceiptPaymentUpdate,
     ReceiptReconciliationResponse,
 )
+from app.services.expense_group import (
+    ExpenseGroupConflictError,
+    ExpenseGroupValidationError,
+)
 from app.services.guest import GuestNotFoundError
 from app.services.merchant import MerchantNotFoundError
 from app.services.receipt_capture import CaptureNotFoundError
@@ -721,6 +725,10 @@ def post_receipt_approval(
             status_code=status.HTTP_409_CONFLICT,
             detail="Receipt items and payments do not reconcile",
         ) from exc
+    except ExpenseGroupConflictError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ExpenseGroupValidationError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 
     return _receipt_response(session, receipt)
 

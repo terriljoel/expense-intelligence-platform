@@ -40,6 +40,7 @@ class SettlementResponse(BaseModel):
     currency: str
     settled_on: date
     note: str | None
+    group_id: UUID | None = None  # a settle-up within an expense group
     created_by_user_id: UUID
     created_at: datetime
 

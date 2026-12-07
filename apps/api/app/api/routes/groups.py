@@ -17,9 +17,15 @@ from app.schemas.expense_group import (
     ExpenseGroupCreate,
     ExpenseGroupResponse,
     ExpenseGroupUpdate,
+    GroupBalanceResponse,
+    GroupBillResponse,
     GroupPersonAdd,
     GroupPersonResponse,
+    GroupSettlementCreate,
+    QuickBillCreate,
+    ReceiptGroupUpdate,
 )
+from app.schemas.settlement import SettlementResponse
 from app.services.expense_group import (
     ExpenseGroupConflictError,
     ExpenseGroupForbiddenError,
@@ -29,6 +35,7 @@ from app.services.expense_group import (
     GroupPersonView,
     GroupView,
     add_person,
+    can_manage,
     create_group,
     delete_group,
     get_group,
@@ -39,8 +46,16 @@ from app.services.expense_group import (
     set_status,
     update_group,
 )
+from app.services.group_balance import group_balance, record_group_settlement
+from app.services.group_bill import add_quick_bill, list_bills, set_receipt_group
+from app.services.settlement import (
+    SettlementForbiddenError,
+    SettlementValidationError,
+)
+from app.services.split import ShareInput
 
 router = APIRouter(prefix="/groups", tags=["groups"])
+receipt_group_router = APIRouter(tags=["groups"])
 
 T = TypeVar("T")
 
@@ -243,3 +258,114 @@ def delete_one_group(
     actor = actor_of(principal)
     run_group_action(lambda: delete_group(session, group_id=group_id, actor=actor))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{group_id}/bills", response_model=list[GroupBillResponse])
+def get_bills(
+    group_id: UUID,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> list[GroupBillResponse]:
+    """GR5: every household's bills in the group, as summaries."""
+    actor = actor_of(principal)
+    bills = run_group_action(
+        lambda: list_bills(session, group_id=group_id, actor=actor)
+    )
+    return [GroupBillResponse.model_validate(bill) for bill in bills]
+
+
+@router.post("/{group_id}/bills", response_model=GroupBillResponse, status_code=201)
+def post_bill(
+    group_id: UUID,
+    payload: QuickBillCreate,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> GroupBillResponse:
+    """GR4: a bill typed into the group; it counts at once."""
+    actor = actor_of(principal)
+    receipt = run_group_action(
+        lambda: add_quick_bill(
+            session,
+            group_id=group_id,
+            actor=actor,
+            description=payload.description,
+            amount=payload.amount,
+            purchase_date=payload.purchase_date,
+            category=payload.category,
+            payer_user_id=payload.payer_user_id,
+            payment_method_id=payload.payment_method_id,
+            split_type=payload.split_type,
+            shares=[ShareInput(s.user_id, s.value) for s in payload.shares],
+        )
+    )
+    (bill,) = [
+        bill
+        for bill in list_bills(session, group_id=group_id, actor=actor)
+        if bill.id == receipt.id
+    ]
+    return GroupBillResponse.model_validate(bill)
+
+
+@router.get("/{group_id}/balance", response_model=GroupBalanceResponse)
+def get_balance(
+    group_id: UUID,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> GroupBalanceResponse:
+    """GR6, GR7: one balance per person and the fewest payments to settle."""
+    actor = actor_of(principal)
+    group = run_group_action(lambda: get_group(session, group_id=group_id, actor=actor))
+    return GroupBalanceResponse.model_validate(group_balance(session, group))
+
+
+@router.post(
+    "/{group_id}/settlements", response_model=SettlementResponse, status_code=201
+)
+def post_group_settlement(
+    group_id: UUID,
+    payload: GroupSettlementCreate,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> SettlementResponse:
+    """GR8: record a payment between two people of the group."""
+    actor = actor_of(principal)
+    group = run_group_action(lambda: get_group(session, group_id=group_id, actor=actor))
+    try:
+        settlement = record_group_settlement(
+            session,
+            group=group,
+            actor_user_id=principal.user_id,
+            actor_can_manage=can_manage(group, actor),
+            from_user_id=payload.from_user_id,
+            to_user_id=payload.to_user_id,
+            amount=payload.amount,
+            settled_on=payload.settled_on,
+            note=payload.note,
+        )
+    except SettlementValidationError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    except SettlementForbiddenError as exc:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Only the two people, the manager or a household owner can record this",
+        ) from exc
+    return SettlementResponse.model_validate(settlement)
+
+
+@receipt_group_router.put(
+    "/receipts/{receipt_id}/group", response_model=ReceiptGroupUpdate
+)
+def put_receipt_group(
+    receipt_id: UUID,
+    payload: ReceiptGroupUpdate,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> ReceiptGroupUpdate:
+    """GR4: put one of our receipts into a group (or take it out with null)."""
+    actor = actor_of(principal)
+    receipt = run_group_action(
+        lambda: set_receipt_group(
+            session, receipt_id=receipt_id, group_id=payload.group_id, actor=actor
+        )
+    )
+    return ReceiptGroupUpdate(group_id=receipt.group_id)
