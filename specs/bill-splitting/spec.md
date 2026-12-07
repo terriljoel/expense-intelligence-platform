@@ -1,6 +1,6 @@
 # Spec: Bill splitting (line-item splits, balances, settle-ups)
 
-Status: Draft   ·   Owner: project owner   ·   Date: 2026-12-07
+Status: Approved (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
 Source: project proposal: "ExpenseAllocation: payer, beneficiary and split; allocations sum exactly to expense amount", "Fixed and percentage splits reconcile without rounding error", "settlement".
 
 ## Problem & goal
@@ -31,13 +31,13 @@ Household members buy things for each other. The app records **who paid** a rece
 | R4 | Negative and zero lines | WHEN the line is a discount (negative) THE SYSTEM SHALL apply R1–R3 with the sign kept (shares ≤ 0); WHEN `line_total` = 0 THE SYSTEM SHALL accept equal/percentage and store zero shares | tbd |
 | R5 | Unsplit = personal to payer | WHEN a line has no split THE SYSTEM SHALL assign it to the receipt's payers in proportion to their payment amounts (largest remainder, ties ascending `user_id`); with one payer, all of it goes to that payer. Existing receipts therefore create no debts | tbd |
 | R6 | Remove a split | WHEN a member clears a line's split on a draft THE SYSTEM SHALL delete its shares, and the line falls back to R5 | tbd |
-| R7 | Apply to all lines | WHEN a member applies one equal or percentage split to a whole draft receipt THE SYSTEM SHALL set it on every line, atomically (fixed amounts are per line only; see Q2) | tbd |
+| R7 | Apply to all lines | WHEN a member applies one split (equal, percentage or fixed) to a whole draft receipt THE SYSTEM SHALL set it on every line, atomically; for fixed amounts, every line must satisfy R3 on its own, else 422 and no line changes (Q2) | tbd |
 | R8 | Draft-only editing | WHEN the receipt is not a draft THE SYSTEM SHALL reject split changes with 409 "Only draft receipts can be edited" (same as items) | tbd |
 | R9 | Valid beneficiaries | WHEN a beneficiary is not an **active member** of the receipt's household, or appears twice THE SYSTEM SHALL reject with 422; no cross-household access (404 for another household's receipt or line) | tbd |
 | R10 | Line amount changes | WHEN a split line's `line_total` changes THE SYSTEM SHALL recompute equal/percentage shares, and **clear** a fixed split (the line falls back to R5) | tbd |
 | R11 | Line responses show the split | WHEN receipt items are read THE SYSTEM SHALL include each line's split type, inputs and computed shares (empty if unsplit) | tbd |
 | R12 | Balances | WHEN `GET /balances` is called THE SYSTEM SHALL return each member's net balance per currency, counting only **approved** receipts (not drafts, not voided) plus settle-ups; the nets in each currency sum to exactly 0.00 | tbd |
-| R13 | Record a settle-up | WHEN a member records "A paid B amount X in currency C" (A ≠ B, both household members, X > 0) THE SYSTEM SHALL store it and include it in R12 | tbd |
+| R13 | Record a settle-up | WHEN a member records "A paid B amount X in currency C" (A ≠ B, both household members, X > 0) THE SYSTEM SHALL store it and include it in R12; only A, B or a household admin may record it, others get 403 (Q1) | tbd |
 | R14 | List and delete settle-ups | WHEN listed THE SYSTEM SHALL return the household's settle-ups, newest first; WHEN deleted by its creator or a household admin THE SYSTEM SHALL remove it (others get 403) | tbd |
 | R15 | Audit trail | WHEN a split is set, cleared or applied to all, or a settle-up is created or deleted THE SYSTEM SHALL record an audit event (`record_audit_event`) | tbd |
 | R16 | Household isolation | WHEN a member of household H reads balances or settle-ups THE SYSTEM SHALL never include data from another household | tbd |
@@ -63,9 +63,9 @@ Household members buy things for each other. The app records **who paid** a rece
 - Deleting a line deletes its shares.
 
 ## Open questions
-- [ ] Q1: Can any member record a settle-up between two **other** members, or only one in which they are the payer or the receiver? (Proposed: only if they are a party, or an admin.) Owner: you
-- [ ] Q2: Should "apply to all" accept fixed amounts? A fixed split can't fit every line. (Proposed: equal and percentage only; fixed is per line.) Owner: you
-- [ ] Q3: Ship the UI (R17) in the same branch, or API first with the UI as a second PR? (Proposed: same branch, separate commits.) Owner: you
+- [x] Q1: Who may record a settle-up? **Answer (2026-12-07): only the payer, the receiver, or a household admin** (R13).
+- [x] Q2: Should "apply to all" accept fixed amounts? **Answer (2026-12-07): yes; it is rejected with 422, changing nothing, unless the amounts fit every line** (R7).
+- [x] Q3: UI in the same branch? **Answer (2026-12-07): same branch, separate commits** (R17).
 
 ## Proposed follow-ups (not in this feature)
 - Simplified debts for 3+ members; a default split per household or merchant; splits on recurring templates.
