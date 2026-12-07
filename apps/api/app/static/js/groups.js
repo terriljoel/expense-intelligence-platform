@@ -17,6 +17,7 @@
     const found = person(id) || groupState.balance?.people.find((p) => p.user_id === id);
     return `${found?.display_name || "Someone"}${id === me() ? " (you)" : ""}`;
   };
+  const currentHouseholdName = () => (app().state.households || []).find((h) => h.household_id === app().state.user.household_id)?.name || "your household";
   const signed = (value, currency) => `${Number(value) > 0 ? "+" : Number(value) < 0 ? "−" : ""}${app().money(Math.abs(Number(value)), currency)}`;
 
   async function load() {
@@ -52,7 +53,6 @@
     $g("#group-index").hidden = true;
     $g("#group-detail").hidden = false;
     renderDetail();
-    await renderBillForm();
   }
 
   function closeGroup() {
@@ -75,7 +75,9 @@
     $g("#group-toggle-status").hidden = !group.can_manage;
     $g("#group-toggle-status").textContent = open ? "Close group" : "Reopen group";
     $g("#group-delete").hidden = !group.can_manage || groupState.bills.length > 0;
-    $g("#group-bill-card").hidden = !open;
+    $g("#group-scan-receipt").hidden = !open;
+    $g("#group-manual-receipt").hidden = !open;
+    $g("#group-record-note").textContent = open ? `New bills are recorded in ${currentHouseholdName()}${myHouseholds().length > 1 ? "; switch household to record one elsewhere" : ""}.` : "";
 
     // People, grouped by their own household (home household first).
     const byHousehold = new Map();
@@ -150,84 +152,50 @@
     $g("#group-settlements").innerHTML = balance.settlements.map((s) => `<div class="line-item"><div class="line-copy"><strong>${esc(personName(s.from_user_id))} paid ${esc(personName(s.to_user_id))} ${app().money(s.amount, s.currency)}</strong><small>${app().formatDate(s.settled_on)}${s.note ? ` · ${esc(s.note)}` : ""}</small></div></div>`).join("") || `<p class="muted">No payments recorded yet.</p>`;
   }
 
-  // The add-bill form (GR4, GR14).
-  async function renderBillForm() {
-    const form = $g("#group-bill-form");
-    const { group } = groupState;
-    if (!form.elements.purchase_date.value) form.elements.purchase_date.value = app().today();
-    const current = app().state.user.household_id;
-    const recordLabel = $g("#group-record-in-label");
-    recordLabel.hidden = myHouseholds().length < 2;
-    const previous = form.elements.record_in_household_id.value;
-    form.elements.record_in_household_id.innerHTML = myHouseholds().map((h) => `<option value="${h.household_id}">${esc(h.name)}${h.household_id === current ? " (current)" : ""}</option>`).join("");
-    form.elements.record_in_household_id.value = previous || current;
-    const recordIn = form.elements.record_in_household_id.value || current;
-    // Payers: me; here also our guests, and for an owner our other members.
-    const members = app().state.members || [];
-    const payers = group.people.filter((p) => {
-      if (p.user_id === me()) return true;
-      if (recordIn !== current) return false;
-      const member = members.find((m) => m.user_id === p.user_id);
-      return member && member.role !== "linked" && (member.role === "guest" || app().canAdministerHousehold());
-    });
-    const payer = form.elements.payer_user_id.value;
-    form.elements.payer_user_id.innerHTML = payers.map((p) => `<option value="${p.user_id}">${esc(p.display_name || "Someone")}${p.user_id === me() ? " (you)" : ""}${p.role === "guest" ? " (guest)" : ""}</option>`).join("");
-    form.elements.payer_user_id.value = payers.some((p) => p.user_id === payer) ? payer : me();
-    await renderMethods();
-    const people = $g("#group-bill-people");
-    const ticked = new Set([...people.querySelectorAll("input[type=checkbox]:checked")].map((box) => box.value));
-    const fresh = !people.children.length;
-    people.innerHTML = group.people.map((p) => `<div class="split-member"><label class="split-check"><input type="checkbox" value="${p.user_id}" ${fresh || ticked.has(p.user_id) ? "checked" : ""} /> ${esc(p.display_name || "Someone")}${p.user_id === me() ? " (you)" : ""}${p.household_name ? ` <small class="muted">· ${esc(p.household_name)}</small>` : ""}</label><input type="number" step="0.01" min="0" inputmode="decimal" data-share-value="${p.user_id}" aria-label="Amount for ${esc(p.display_name || "this person")}" /></div>`).join("");
-    updateBillHint();
+  // GR16, GR17: bills are added as ordinary receipts, under Receipts.
+  async function startReceipt(mode) {
+    const groupId = groupState.group.id;
+    app().switchView("receipts");
+    app().closeReceipt();
+    if (mode === "scan") app().openCaptureForm(); else app().openCreateForm();
+    await fillCreateGroup(groupId);
+    const target = $g(mode === "scan" ? "#receipt-capture-form" : "#receipt-create-form");
+    target.scrollIntoView({ block: "start" });
+    if (mode !== "scan") target.elements.stated_total.focus({ preventScroll: true });
   }
 
-  async function renderMethods() {
-    const form = $g("#group-bill-form");
-    const current = app().state.user.household_id;
-    const recordIn = form.elements.record_in_household_id.value || current;
-    const payer = form.elements.payer_user_id.value;
-    const isGuest = person(payer)?.role === "guest";
-    $g("#group-method-label").hidden = isGuest;
-    let methods = [];
-    if (!isGuest && payer === me()) {
-      methods = await app().api(`/groups/${groupState.group.id}/my-payment-methods?household_id=${recordIn}`);
-    } else if (!isGuest) {
-      methods = (app().state.methods || []).filter((m) => m.user_id === payer && m.is_active);
+  // The Group field of the create form: open groups I can see.
+  async function fillCreateGroup(selected = null) {
+    const form = $g("#receipt-create-form");
+    groupState.groups = await app().api("/groups").catch(() => groupState.groups);
+    const open = groupState.groups.filter((g) => g.status === "open");
+    form.elements.group_id.innerHTML = `<option value="">No group</option>${open.map((g) => `<option value="${g.id}">${esc(g.name)} · ${esc(g.currency)}</option>`).join("")}`;
+    form.elements.group_id.value = open.some((g) => g.id === selected) ? selected : "";
+    if (selected && form.elements.currency) {
+      const group = open.find((g) => g.id === selected);
+      if (group) form.elements.currency.value = group.currency;
     }
-    form.elements.payment_method_id.innerHTML = methods.map((m) => `<option value="${m.id}">${esc(m.name)}${m.last_four ? ` •••• ${esc(m.last_four)}` : ""}</option>`).join("") || `<option value="">No payment method</option>`;
+    renderCreateGroupNote();
   }
 
-  function billSelection() {
-    const form = $g("#group-bill-form");
-    const type = form.elements.split_type.value;
-    return [...$g("#group-bill-people").querySelectorAll("input[type=checkbox]:checked")].map((box) => {
-      const value = $g(`[data-share-value="${box.value}"]`).value;
-      return { user_id: box.value, value: type === "equal" || value === "" ? null : value };
-    });
+  function renderCreateGroupNote() {
+    const form = $g("#receipt-create-form");
+    const group = groupState.groups.find((g) => g.id === form.elements.group_id.value);
+    const note = $g("#create-group-note");
+    note.hidden = !group;
+    if (group) note.textContent = `For ${group.name}: recorded in ${currentHouseholdName()}. It counts in the group once approved; split it among the group's people on the next page.`;
   }
 
-  function updateBillHint() {
-    const form = $g("#group-bill-form");
-    const type = form.elements.split_type.value;
-    const amount = Number(form.elements.amount.value || 0);
-    $g("#group-bill-people").querySelectorAll("[data-share-value]").forEach((input) => {
-      const box = $g(`#group-bill-people input[type=checkbox][value="${input.dataset.shareValue}"]`);
-      input.hidden = type === "equal";
-      input.disabled = !box.checked;
-      input.placeholder = type === "percentage" ? "%" : "0.00";
-    });
-    const chosen = billSelection();
-    let hint = "";
-    if (!chosen.length) hint = "Tick at least one person.";
-    else if (type === "equal" && amount) hint = `${app().money(amount / chosen.length, groupState.group.currency)} each.`;
-    else if (type === "fixed") {
-      const sum = chosen.reduce((total, s) => total + Number(s.value || 0), 0);
-      hint = Math.abs(sum - amount) < 0.005 ? "Amounts add up." : `Amounts add up to ${app().money(sum, groupState.group.currency)} of ${app().money(amount, groupState.group.currency)}.`;
-    } else if (type === "percentage") {
-      const sum = chosen.reduce((total, s) => total + Number(s.value || 0), 0);
-      hint = Math.abs(sum - 100) < 0.005 ? "Percentages add up to 100." : `Percentages add up to ${sum}%.`;
-    }
-    $g("#group-bill-hint").textContent = hint;
+  // GR18: a group receipt is split among the group's people.
+  const peopleCache = new Map();
+  function splitPeople(receipt) {
+    if (!receipt?.group_id) return null;
+    return peopleCache.get(receipt.group_id) || null;
+  }
+
+  async function openGroupPage(id) {
+    app().switchView("groups");
+    await openGroup(id);
   }
 
   // Receipt detail: put a receipt into a group, choose where my share counts.
@@ -243,6 +211,17 @@
     $g("#receipt-my-share-label").hidden = !several;
     form.elements.my_share_household_id.innerHTML = `<option value="keep">Keep as it is</option><option value="">Default</option>${myHouseholds().map((h) => `<option value="${h.household_id}">${esc(h.name)}</option>`).join("")}`;
     form.elements.my_share_household_id.value = "keep";
+    const back = $g("#receipt-back-to-group");
+    const group = groupState.groups.find((g) => g.id === receipt.group_id);
+    back.hidden = !group;
+    if (group) { back.textContent = `← Back to ${group.name}`; back.dataset.groupId = group.id; }
+    if (receipt.group_id && !peopleCache.has(receipt.group_id)) {
+      const full = await app().api(`/groups/${receipt.group_id}`).catch(() => null);
+      if (full) {
+        peopleCache.set(receipt.group_id, full.people.map((p) => p.user_id));
+        if (app().state.receipt?.id === receipt.id && receipt.status === "draft") app().renderSplit();
+      }
+    }
   }
 
   function bind() {
@@ -290,37 +269,10 @@
       const result = await app().run(() => app().api(`/groups/${groupState.group.id}/my-share`, { method: "PUT", body: JSON.stringify({ household_id: value }) }), value ? `Your shares in this group now count in ${householdName(value)}` : "Your shares count where each bill is recorded").catch(() => false);
       if (result !== false) await openGroup(groupState.group.id);
     });
-    const billForm = $g("#group-bill-form");
-    billForm.addEventListener("change", (event) => {
-      if (["record_in_household_id"].includes(event.target.name)) { renderBillForm().catch((error) => app().notify(error.message, true)); return; }
-      if (event.target.name === "payer_user_id") renderMethods().catch((error) => app().notify(error.message, true));
-      updateBillHint();
-    });
-    billForm.addEventListener("input", updateBillHint);
-    billForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const data = new FormData(billForm);
-      const current = app().state.user.household_id;
-      const recordIn = data.get("record_in_household_id") || current;
-      const payer = data.get("payer_user_id");
-      const body = {
-        description: data.get("description"),
-        amount: data.get("amount"),
-        purchase_date: data.get("purchase_date"),
-        category: data.get("category") || "other",
-        payer_user_id: payer,
-        payment_method_id: person(payer)?.role === "guest" ? null : data.get("payment_method_id") || null,
-        split_type: data.get("split_type"),
-        shares: billSelection(),
-        record_in_household_id: recordIn === current ? null : recordIn,
-      };
-      const bill = await app().run(() => app().api(`/groups/${groupState.group.id}/bills`, { method: "POST", body: JSON.stringify(body) }), "Bill added").catch(() => null);
-      if (bill) {
-        billForm.elements.description.value = "";
-        billForm.elements.amount.value = "";
-        await openGroup(groupState.group.id);
-      }
-    });
+    $g("#group-scan-receipt").addEventListener("click", () => startReceipt("scan").catch((error) => app().notify(error.message, true)));
+    $g("#group-manual-receipt").addEventListener("click", () => startReceipt("manual").catch((error) => app().notify(error.message, true)));
+    $g("#receipt-create-form").elements.group_id.addEventListener("change", renderCreateGroupNote);
+    $g("#receipt-back-to-group").addEventListener("click", (event) => openGroupPage(event.currentTarget.dataset.groupId).catch((error) => app().notify(error.message, true)));
     $g("#group-bills").addEventListener("click", async (event) => {
       const button = event.target.closest("[data-open-receipt]");
       if (!button) return;
@@ -353,6 +305,6 @@
     });
   }
 
-  window.groups = { load, renderReceiptGroup };
+  window.groups = { load, renderReceiptGroup, fillCreateGroup, splitPeople };
   document.addEventListener("DOMContentLoaded", bind);
 })();

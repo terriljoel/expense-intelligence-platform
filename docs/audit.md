@@ -202,3 +202,4 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 ### Still open
 - Bill-splitting follow-ups (see `specs/bill-splitting/spec.md`): guest members without a login; people in another household (invite, or guest); simplified debts for 3+ members.
 - Should the async routes (P4) stay async?
+- Groups GR16 (2026-12-07): the UI adds group bills as ordinary receipts. `POST /groups/{id}/bills` (quick bill) and `GET /groups/{id}/my-payment-methods` are no longer used by the UI. Remove them, their schemas and tests, or keep them as an API-only shortcut.

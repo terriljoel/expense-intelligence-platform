@@ -12,6 +12,7 @@ from app.api.dependencies import (
     get_receipt_image_storage,
     payment_scope_user_id,
 )
+from app.api.routes.groups import actor_of, run_group_action
 from app.db.session import get_db_session
 from app.models import PaymentMethod, Receipt, ReceiptCapture, ReceiptPayment, User
 from app.schemas.receipt import (
@@ -34,6 +35,7 @@ from app.services.expense_group import (
     ExpenseGroupConflictError,
     ExpenseGroupValidationError,
 )
+from app.services.group_bill import set_receipt_group
 from app.services.guest import GuestNotFoundError
 from app.services.merchant import MerchantNotFoundError
 from app.services.receipt_capture import CaptureNotFoundError
@@ -236,6 +238,15 @@ def post_receipt(
             },
         ) from exc
 
+    if payload.group_id is not None:
+        # GR17: an error here rolls the whole request back, receipt included.
+        actor = actor_of(principal)
+        receipt_id, group_id = receipt.id, payload.group_id
+        receipt = run_group_action(
+            lambda: set_receipt_group(
+                session, receipt_id=receipt_id, group_id=group_id, actor=actor
+            )
+        )
     return _receipt_response(session, receipt)
 
 

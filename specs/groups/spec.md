@@ -1,6 +1,6 @@
 # Spec: Groups (trips, events, shared costs across households)
 
-Status: Implemented, awaiting manual check of GR13 (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
+Status: Implemented; GR13 and GR16–GR19 awaiting manual check (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
 Source: user request 2026-12-07 ("group money should add individual expense right only the share"; "i also want option shared member to have choice choose which household the expense should go to"; "if i am planning to go for a trip with member of other household and create a trip and share expenses and see the expense share add bills and split how does that look like"; "like creating a group right"; "yes do it"). Builds on `specs/cross-household/spec.md`; mockup: https://claude.ai/artifact/V87Ufpf97YkcG7LDU4RCmr (screen "Proposed: a group across households").
 
 ## Problem & goal
@@ -41,6 +41,10 @@ A trip is one kind of group; an event or a shared flat are others.
 | GR14 | Choose where to record | WHEN a person who is a real member of more than one household adds a bill THE SYSTEM SHALL let them choose which of their households records it ("Record in"), defaulting to the household they are using. Payer and payment method then come from that household (X8). Others see no choice | `tests/test_shared_member_choice.py` |
 | GR15 | Choose where my share counts | A person who is a real member of more than one household SHALL be able to choose, for their own share of a receipt, which of those households' dashboards counts it. This applies to group bills and ordinary receipts. The default is the receipt's household (today's behaviour). Only that person can set it (others → 403). In a group they can set a default for the group, and change it per bill. The share counts in exactly one dashboard. The other household sees only that person's share and the receipt summary (merchant, date, category, total), never other people's shares, lines or images. Balances are unaffected (a choice of dashboard, not of ledger) | `tests/test_shared_member_choice.py` |
 | GR13 | UI | A "Groups" page: list with total and your net per group, and a create form. The group view as in the mockup: people by household, totals, bills, an add-bill form with equal / amounts / items split, a who-is-up-or-down chart, settle-up suggestions. The receipt editor gets a "Group" picker. For people in several households: a "Record in" choice when adding a bill, and a "My share counts in" choice on the receipt and the group (GR14, GR15) | manual |
+| GR16 | Groups page adds bills through Receipts | The Groups page SHALL NOT have its own add-bill form. A group's page SHALL offer **Scan receipt** and **Enter manually** (open group only); each switches to the Receipts tab, opens that form with the Group field set to this group, and notes the household that will record it (the current one). Group bills are ordinary receipts: draft, review, splits, payments and approve, as for any receipt (user 2026-12-07: "same receipt feature as OG") | manual |
+| GR17 | Group on create | The manual-entry form and the scan "create draft" form SHALL have a **Group** field listing open groups the user can see, in the receipt's currency. `POST /receipts` SHALL accept an optional `group_id`, checked as `PUT /receipts/{id}/group` (group visible, open, home household is the receipt's or linked to it; else 404/409/422) and set in the same transaction as the receipt | `tests/test_group_receipts.py` |
+| GR18 | Splitting a group receipt | WHEN a draft receipt has a group THE SYSTEM SHALL offer as split people the group's people who can be split in the receipt's household, all ticked by default for a new split; GR4 checks still apply on approve | manual |
+| GR19 | Back to the group | A receipt with a group SHALL show a link back to that group's page; bills on the group page still open their receipt | manual |
 
 ## Non-goals
 - Converting currencies; a group has one currency (other currencies → 422).
@@ -73,7 +77,9 @@ A trip is one kind of group; an event or a shared flat are others.
 2. Bills in groups, group balance, suggestions, group settle-ups, household-balance exclusion (GR4–GR9).
 3. Shared member choices: record in, share counts in; dashboard counting follows the choice (GR14, GR15).
 4. UI (GR13), manual check. Adds `GET /groups/{id}/my-payment-methods?household_id=` so the bill form can offer your own payment methods in the household that records the bill.
+5. Group bills through Receipts (GR16–GR19): `group_id` on receipt create, the Group field, the group buttons; the old bill form removed.
 
 ## Open questions
 - [x] GR1–GR15 and assumptions 1–3 approved by the user 2026-12-07 ("kool").
+- [x] GR16–GR19 approved 2026-12-07. Decisions: (1) the "Record in" choice of the old bill form goes; someone in several households switches household first, "My share counts in" (GR15) stays; (2) group bills are ordinary receipts that count once approved, which replaces assumption 3 for the UI; (3) `POST /groups/{id}/bills` and `/my-payment-methods` stay in the API, unused by the UI; their removal is a follow-up in `docs/audit.md`.
 - [ ] Merge order: this branch starts from `feat/cross-household-splits` and merges after it.
