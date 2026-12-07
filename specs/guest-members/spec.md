@@ -1,6 +1,6 @@
 # Spec: Guest members (people without a login)
 
-Status: Approved (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
+Status: Implemented, awaiting manual check of G12 (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
 Source: bill-splitting follow-up (`specs/bill-splitting/spec.md`, "Proposed follow-ups"); user request 2026-12-07: "add expense to a third person who is not using the app, for my reference".
 
 ## Problem & goal
