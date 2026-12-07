@@ -42,6 +42,7 @@ from app.services.receipt import (
     record_audit_event,
 )
 from app.services.settlement import receipt_consumption
+from app.services.share_household import own_households, receipt_choices
 from app.services.split import ShareInput, SplitValidationError, set_bill_split
 
 
@@ -68,6 +69,7 @@ class GroupBill:
     currency: str
     paid_by: list[BillPerson]
     shares: list[BillPerson]
+    my_share_household_id: UUID | None = None
 
 
 def _people(session: Session, group_id: UUID) -> set[UUID]:
@@ -123,6 +125,7 @@ def add_quick_bill(
     payment_method_id: UUID | None,
     split_type: str,
     shares: list[ShareInput],
+    record_in_household_id: UUID | None = None,
 ) -> Receipt:
     """GR4: a one-line bill, recorded in the actor's household and approved.
 
@@ -132,7 +135,13 @@ def add_quick_bill(
     group = get_group(session, group_id=group_id, actor=actor)
     if group.status != "open":
         raise ExpenseGroupConflictError("The group is closed")
-    household_id = actor.household_id
+    household_id = record_in_household_id or actor.household_id
+    if household_id != actor.household_id and household_id not in own_households(
+        session, actor.user_id
+    ):
+        raise ExpenseGroupValidationError(
+            "You can only record a bill in a household you belong to"
+        )
     _check_household(session, group, household_id)
     people = _people(session, group.id)
     if payer_user_id not in people or not {s.user_id for s in shares} <= people:
@@ -317,6 +326,7 @@ def list_bills(
         rows = [BillPerson(u, names.get(u), amount) for u, amount in amounts.items()]
         return sorted(rows, key=lambda row: (row.display_name or "", row.user_id))
 
+    mine = receipt_choices(session, [r.id for r in receipts], actor.user_id)
     bills = []
     for receipt in receipts:
         paid: dict[UUID, Decimal] = {}
@@ -344,6 +354,7 @@ def list_bills(
                 currency=receipt.currency,
                 paid_by=people(paid),
                 shares=people(receipt_consumption(receipt)),
+                my_share_household_id=mine.get(receipt.id),
             )
         )
     return bills

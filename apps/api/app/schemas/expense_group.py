@@ -78,6 +78,7 @@ class ExpenseGroupResponse(BaseModel):
     manager_user_id: UUID
     can_manage: bool
     people: list[GroupPersonResponse]
+    my_share_household_id: UUID | None = None  # GR15, my default here
     created_at: datetime
 
 
@@ -97,6 +98,8 @@ class QuickBillCreate(BaseModel):
     payment_method_id: UUID | None = None
     split_type: Literal["equal", "percentage", "fixed"] = "equal"
     shares: list[QuickBillShare] = Field(min_length=1)
+    # GR14: someone in several households picks which one records the bill.
+    record_in_household_id: UUID | None = None
 
     @field_validator("description")
     @classmethod
@@ -109,6 +112,12 @@ class QuickBillCreate(BaseModel):
 
 class ReceiptGroupUpdate(BaseModel):
     group_id: UUID | None
+
+
+class ShareHouseholdUpdate(BaseModel):
+    """GR15: the household whose dashboard counts my share; null: default."""
+
+    household_id: UUID | None
 
 
 class BillPersonResponse(BaseModel):
@@ -134,6 +143,7 @@ class GroupBillResponse(BaseModel):
     currency: str
     paid_by: list[BillPersonResponse]
     shares: list[BillPersonResponse]
+    my_share_household_id: UUID | None = None  # GR15, my own choice
 
 
 class PersonBalanceResponse(BaseModel):

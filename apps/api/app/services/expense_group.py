@@ -69,6 +69,7 @@ class GroupView:
     household_name: str
     people: list[GroupPersonView]
     can_manage: bool
+    my_share_household_id: UUID | None = None  # GR15
 
 
 def can_manage(group: ExpenseGroup, actor: GroupActor) -> bool:
@@ -269,11 +270,13 @@ def _people(
 
 def group_view(session: Session, group: ExpenseGroup, actor: GroupActor) -> GroupView:
     home = session.get(Household, group.household_id)
+    me = session.get(ExpenseGroupPerson, (group.id, actor.user_id))
     return GroupView(
         group=group,
         household_name=home.name if home else "",
         people=_people(session, group),
         can_manage=can_manage(group, actor),
+        my_share_household_id=me.share_household_id if me else None,
     )
 
 

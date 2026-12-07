@@ -24,6 +24,7 @@ from app.schemas.expense_group import (
     GroupSettlementCreate,
     QuickBillCreate,
     ReceiptGroupUpdate,
+    ShareHouseholdUpdate,
 )
 from app.schemas.settlement import SettlementResponse
 from app.services.expense_group import (
@@ -51,6 +52,12 @@ from app.services.group_bill import add_quick_bill, list_bills, set_receipt_grou
 from app.services.settlement import (
     SettlementForbiddenError,
     SettlementValidationError,
+)
+from app.services.share_household import (
+    ShareHouseholdError,
+    ShareHouseholdNotFoundError,
+    set_group_share_household,
+    set_receipt_share_household,
 )
 from app.services.split import ShareInput
 
@@ -111,6 +118,7 @@ def _response(view: GroupView) -> ExpenseGroupResponse:
         manager_user_id=group.manager_user_id,
         can_manage=view.can_manage,
         people=[_person(person) for person in view.people],
+        my_share_household_id=view.my_share_household_id,
         created_at=group.created_at,
     )
 
@@ -296,6 +304,7 @@ def post_bill(
             payment_method_id=payload.payment_method_id,
             split_type=payload.split_type,
             shares=[ShareInput(s.user_id, s.value) for s in payload.shares],
+            record_in_household_id=payload.record_in_household_id,
         )
     )
     (bill,) = [
@@ -369,3 +378,55 @@ def put_receipt_group(
         )
     )
     return ReceiptGroupUpdate(group_id=receipt.group_id)
+
+
+def _run_share_choice(action: Callable[[], None]) -> Response:
+    try:
+        action()
+    except ShareHouseholdNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "No share of yours here"
+        ) from exc
+    except ShareHouseholdError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@receipt_group_router.put(
+    "/receipts/{receipt_id}/my-share", status_code=status.HTTP_204_NO_CONTENT
+)
+def put_my_receipt_share(
+    receipt_id: UUID,
+    payload: ShareHouseholdUpdate,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> Response:
+    """GR15: which of my households counts my share of this receipt."""
+    return _run_share_choice(
+        lambda: set_receipt_share_household(
+            session,
+            receipt_id=receipt_id,
+            user_id=principal.user_id,
+            household_id=payload.household_id,
+        )
+    )
+
+
+@router.put("/{group_id}/my-share", status_code=status.HTTP_204_NO_CONTENT)
+def put_my_group_share(
+    group_id: UUID,
+    payload: ShareHouseholdUpdate,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> Response:
+    """GR15: my default for this group's bills."""
+    actor = actor_of(principal)
+    run_group_action(lambda: get_group(session, group_id=group_id, actor=actor))
+    return _run_share_choice(
+        lambda: set_group_share_household(
+            session,
+            group_id=group_id,
+            user_id=principal.user_id,
+            household_id=payload.household_id,
+        )
+    )

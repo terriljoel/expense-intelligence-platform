@@ -63,6 +63,7 @@ A trip is one kind of group; an event or a shared flat are others.
 ## Edge cases & errors
 - **Someone who is a member of both households** (for example Jana is also a member of your household). They are one person in the group with one net (GR6). They choose which of their households records a bill they pay (GR14), and which household's dashboard counts their share (GR15, default: the receipt's household). Their share counts exactly once.
 - A share counted in another household whose person later leaves it: the share returns to the receipt's household.
+- Where a share counts, in order (`app/services/share_household.py`): the person's choice for the receipt; their default for the receipt's group; the receipt's household if they belong to it in their own right; else their own household linked to the receipt's household (active first, then the one joined first). A choice only holds while they still belong to the chosen household. This also fixes a double count found while building GR15: a receipt of a third household, linked to both households of someone who belongs to two, counted their share in both.
 - A receipt moved out of a group (group cleared) returns to the household balances.
 - Voiding a group bill removes it from the group balance; reopening a receipt makes it a draft again (no longer counted).
 - Household reset deletes that household's group bills and its groups; other households' bills in those groups lose their `group_id` (`ON DELETE SET NULL`) and return to their household balances.
