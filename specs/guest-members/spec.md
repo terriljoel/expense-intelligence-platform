@@ -18,17 +18,17 @@ A guest is a `User` with no email and no credential (so login is impossible) and
 ## Requirements & acceptance criteria
 | ID | Requirement | Acceptance criteria (testable) | Test(s) |
 |----|-------------|--------------------------------|---------|
-| G1 | Add a guest | WHEN an active member posts a display name to `POST /household/guests` THE SYSTEM SHALL create a guest (no email, no credential, role `guest`) in the current household and return it; a blank name or one used by another active person in the household (case-insensitive) is rejected (422 / 409) | tbd |
-| G2 | List guests | WHEN members are listed (`GET /household/members`) THE SYSTEM SHALL include active guests with `role = "guest"` and `email = null` | tbd |
-| G3 | Rename a guest | WHEN a member renames a guest (`PATCH /household/guests/{id}`) THE SYSTEM SHALL update the name (same rules as G1); an id that is not an active guest of this household gives 404 | tbd |
-| G4 | Remove a guest | WHEN a member removes a guest (`DELETE /household/guests/{id}`) THE SYSTEM SHALL deactivate the membership: past splits, payments and balances are kept, settle-ups with them stay possible, and they can no longer be chosen as a beneficiary or payer | tbd |
-| G5 | Guests cannot sign in or gain rights | THE SYSTEM SHALL never authenticate a guest; the member endpoints SHALL reject changing a guest's role or a member's role to `guest`, and invitations never create guests | tbd |
+| G1 | Add a guest | WHEN an active member posts a display name to `POST /household/guests` THE SYSTEM SHALL create a guest (no email, no credential, role `guest`) in the current household and return it; a blank name or one used by another active person in the household (case-insensitive) is rejected (422 / 409) | `tests/test_guests_api.py` (adds_a_guest, names_must_be_present_and_unique) |
+| G2 | List guests | WHEN members are listed (`GET /household/members`) THE SYSTEM SHALL include active guests with `role = "guest"` and `email = null` | `tests/test_guests_api.py` (adds_a_guest) |
+| G3 | Rename a guest | WHEN a member renames a guest (`PATCH /household/guests/{id}`) THE SYSTEM SHALL update the name (same rules as G1); an id that is not an active guest of this household gives 404 | `tests/test_guests_api.py` (rename_a_guest) |
+| G4 | Remove a guest | WHEN a member removes a guest (`DELETE /household/guests/{id}`) THE SYSTEM SHALL deactivate the membership: past splits, payments and balances are kept, settle-ups with them stay possible, and they can no longer be chosen as a beneficiary or payer | `tests/test_guests_api.py` (remove_a_guest, removed_guest_cannot_join_new_splits) |
+| G5 | Guests cannot sign in or gain rights | THE SYSTEM SHALL never authenticate a guest; the member endpoints SHALL reject changing a guest's role or a member's role to `guest`, and invitations never create guests | `tests/test_guests_api.py` (guests_get_no_role_or_password, only_guests) |
 | G6 | Split with guests | WHEN a split names an active guest THE SYSTEM SHALL accept it like a member (bill-splitting R1–R11 unchanged) | tbd |
 | G7 | Guest pays | WHEN a member adds a payment with `paid_by_guest_id` (and no payment method) to a draft receipt THE SYSTEM SHALL record it as paid by that guest; the guest must be active in this household (else 422). Editing and deleting work as for other payments | tbd |
 | G8 | Guest payments are visible | WHEN payments are listed THE SYSTEM SHALL show guest payments to every member (not only owners), with the guest's name and no payment method | tbd |
 | G9 | Balances and settle-ups | WHEN balances are read THE SYSTEM SHALL include guests like members (paid, share, net); settle-ups with a guest follow bill-splitting R13 (recorded by the other party or an owner) | tbd |
-| G10 | Audit | WHEN a guest is added, renamed or removed THE SYSTEM SHALL record an audit event (`guest_added`, `guest_renamed`, `guest_removed`) with the guest's id and name | tbd |
-| G11 | Household isolation | THE SYSTEM SHALL never accept or show a guest of another household (404 / 422) | tbd |
+| G10 | Audit | WHEN a guest is added, renamed or removed THE SYSTEM SHALL record an audit event (`guest_added`, `guest_renamed`, `guest_removed`) with the guest's id and name | `tests/test_guests_api.py` (event assertions); `tests/test_guest_models.py` |
+| G11 | Household isolation | THE SYSTEM SHALL never accept or show a guest of another household (404 / 422) | `tests/test_guests_api.py` (other_households_guests) |
 | G12 | UI | Members page: a Guests card to add, rename and remove guests. Split editor: guests listed and marked "guest", unticked by default. Payment form: "Paid by" can be a guest (no method). Balances: guests shown with a "guest" label | manual: steps tbd |
 
 ## Non-goals (explicitly out of scope)

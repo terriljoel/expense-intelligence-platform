@@ -46,3 +46,17 @@ class MemberRoleUpdate(BaseModel):
 
 class MemberPasswordReset(BaseModel):
     password: str = Field(min_length=12, max_length=128)
+
+
+class GuestRequest(BaseModel):
+    """Add or rename a guest member (specs/guest-members/spec.md G1, G3)."""
+
+    display_name: str = Field(max_length=100)
+
+    @field_validator("display_name")
+    @classmethod
+    def clean_display_name(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("Enter a name")
+        return cleaned

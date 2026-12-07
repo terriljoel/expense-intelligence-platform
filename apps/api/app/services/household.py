@@ -101,6 +101,8 @@ def update_member_role(
         household_id=household_id,
         user_id=target_user_id,
     )
+    if target.role == "guest":
+        raise HouseholdMemberNotFoundError  # guests have no role to change (G5)
     if target.role == "owner" and new_role != "owner":
         _ensure_not_last_owner(
             session,
@@ -172,7 +174,11 @@ def reset_member_password(
     session: Session, *, household_id: UUID, user_id: UUID, password: str
 ) -> None:
     """Set an active member's password and revoke all of their sessions."""
-    _active_member_for_update(session, household_id=household_id, user_id=user_id)
+    membership = _active_member_for_update(
+        session, household_id=household_id, user_id=user_id
+    )
+    if membership.role == "guest":
+        raise HouseholdMemberNotFoundError  # guests never get a login (G5)
     credential = session.get(UserCredential, user_id)
     if credential is None:
         raise PasswordLoginNotConfiguredError
