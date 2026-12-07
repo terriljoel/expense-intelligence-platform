@@ -47,7 +47,8 @@
 - Tests that create, change or delete data use the `isolated_household` fixture (`tests/households.py`): a new household in a rolled-back transaction, with `act_as(role)` to switch the principal. Don't write another fixture like it.
 - Transactions: one per request (`db/session.py`). Services `flush()`; they never `commit()`. The early commit in `services/maintenance.py` is deliberate: it makes the deletion durable before images are removed. No database work may follow it, and `test_reset_succeeds_through_the_real_request_session` guards that. Don't copy the pattern elsewhere.
 - Routes are sync `def`. Do not add `async def` handlers that call the sync session.
-- Errors: typed service exceptions, not bare `LookupError` (as `recurring` does).
+- Errors: typed service exceptions (e.g. `RecurringExpenseNotFoundError`), never bare `LookupError`.
+- `DELETE /recurring-expenses/{id}` returns 204 for an unknown id on purpose (idempotent; decision 2026-12-07).
 - Money is `Decimal`, rounded to 0.01 with `round_money` (`app/services/money.py`; default ROUND_HALF_EVEN). Don't inline `quantize(Decimal("0.01"))`.
 
 ## Dependencies

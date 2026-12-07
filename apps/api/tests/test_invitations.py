@@ -87,6 +87,7 @@ def test_invited_member_can_join_and_see_shared_household_data(
 
     assert preview.status_code == 200
     assert preview.json()["household_name"] == "Personal Household"
+    assert preview.json()["existing_account"] is False
     assert accepted.status_code == 200
     assert reused.status_code == 404
 
@@ -164,3 +165,29 @@ def test_duplicate_pending_invitation_is_rejected(
 
     assert first.status_code == 201
     assert duplicate.status_code == 409
+
+
+def test_preview_reports_existing_account_case_insensitively(
+    invitation_client: tuple[TestClient, Session],
+) -> None:
+    client, session = invitation_client
+    session.add(
+        User(
+            auth_subject="invitation-test:existing-account",
+            email="Existing.Person@Example.TEST",
+            display_name="Existing Person",
+        )
+    )
+    session.flush()
+    created = client.post(
+        "/household/invitations",
+        json={"email": "existing.person@example.test", "role": "member"},
+    )
+    assert created.status_code == 201
+
+    preview = client.post(
+        "/invitations/preview", json={"token": created.json()["invitation_token"]}
+    )
+
+    assert preview.status_code == 200
+    assert preview.json()["existing_account"] is True

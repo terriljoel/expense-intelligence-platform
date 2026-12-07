@@ -95,6 +95,15 @@ def test_owner_can_manage_settings_roles_and_remove_member_safely(
         f"/household/members/{member.id}",
         json={"role": "member"},
     )
+    assert promoted.status_code == 200
+    assert {
+        key: promoted.json()[key] for key in ("user_id", "email", "display_name", "role")
+    } == {
+        "user_id": str(member.id),
+        "email": member.email,
+        "display_name": "Household Test Member",
+        "role": "owner",
+    }
     app.dependency_overrides[get_current_principal] = lambda: CurrentPrincipal(
         user_id=member.id,
         household_id=context.seed.household_id,

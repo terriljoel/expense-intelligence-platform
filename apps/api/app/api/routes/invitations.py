@@ -1,7 +1,6 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -38,6 +37,7 @@ from app.services.invitation import (
     accept_existing_user_invitation,
     cancel_invitation,
     create_invitation,
+    email_has_account,
     list_members,
     list_pending_invitations,
     preview_invitation,
@@ -169,13 +169,7 @@ def patch_household_member(
             status_code=status.HTTP_409_CONFLICT,
             detail="Promote another owner before changing the last owner",
         ) from exc
-    user = session.get(User, membership.user_id)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
-        )
-    return _member_response(membership=membership, user=user)
+    return _member_response(membership=membership, user=membership.user)
 
 
 @household_router.put(
@@ -372,10 +366,7 @@ def post_invitation_preview(
         household_name=household.name,
         role=invitation.role,
         expires_at=invitation.expires_at,
-        existing_account=session.scalar(
-            select(User.id).where(func.lower(User.email) == invitation.email)
-        )
-        is not None,
+        existing_account=email_has_account(session, invitation.email),
     )
 
 
