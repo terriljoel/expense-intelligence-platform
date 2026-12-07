@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Household, IncomeEntry, Merchant, Product, Receipt, ReceiptItem
+from app.services.product_scope import is_product_line
 from app.schemas.dashboard import (
     DashboardCategory,
     DashboardBreakdown,
@@ -232,7 +233,7 @@ def build_dashboard(
             Receipt.currency == currency,
             Receipt.purchase_date >= month_start,
             Receipt.purchase_date < month_end,
-            ReceiptItem.line_type == "product",
+            is_product_line(),
         )
         .group_by("product")
         .order_by(
