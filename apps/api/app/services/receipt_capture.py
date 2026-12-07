@@ -30,6 +30,7 @@ from app.services.receipt_image_storage import (
 )
 from app.services.diagnostics import record_error
 from app.services.money import round_money
+from app.services.ocr_discounts import merge_discounts
 
 
 ALLOWED_IMAGE_TYPES = {
@@ -487,7 +488,7 @@ def process_capture_ocr(
             "line_total": str(item.line_total),
             "line_type": "discount" if item.line_total < 0 else "product",
         }
-        for item in result.line_items
+        for item in merge_discounts(result.line_items)
     ]
     capture.ocr_error = None
     capture.suggested_merchant_name = suggestions.merchant_name

@@ -459,25 +459,85 @@ async function loadDashboard() {
   if (!year || !month) return;
   $("#dashboard-view").setAttribute("aria-busy", "true");
   try {
-    state.dashboard = await api(`/dashboard?year=${year}&month=${month}`);
+    await ensureMembers();
+    const personId = dashboardPersonId();
+    state.dashboard = await api(`/dashboard?year=${year}&month=${month}${personId ? `&person_id=${personId}` : ""}`);
+    renderDashboardPicker();
     renderDashboard();
   } finally {
     $("#dashboard-view").removeAttribute("aria-busy");
   }
 }
 
+// The dashboard shows one person's share (default: me) or the household (spec D11).
+function dashboardPersonId() {
+  const choice = state.dashboardPerson || "me";
+  if (choice === "household") return null;
+  return choice === "me" ? state.user.user_id : choice;
+}
+
+function renderDashboardPicker() {
+  const select = $("#dashboard-person");
+  const seen = new Set([state.user.user_id]);
+  const members = [];
+  const guests = [];
+  const add = (id, name, guest, former) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    (guest ? guests : members).push(`<option value="${id}">${escapeHtml(name || "Former member")}${former ? " (former)" : ""}</option>`);
+  };
+  state.members.forEach((member) => add(member.user_id, member.display_name, member.role === "guest", false));
+  (state.dashboard?.member_spending || []).forEach((row) => add(row.user_id, row.display_name, row.is_guest, !row.is_active));
+  select.innerHTML = `<option value="me">Me (${escapeHtml(state.user.display_name || "you")})</option><option value="household">Household</option>${members.length ? `<optgroup label="Members">${members.join("")}</optgroup>` : ""}${guests.length ? `<optgroup label="Guests">${guests.join("")}</optgroup>` : ""}`;
+  select.value = state.dashboardPerson || "me";
+}
+
+function personWords(data) {
+  const self = data.person_id === state.user.user_id;
+  const name = data.person_name || "Former member";
+  // whose: "Your" / "Alex's" to start a title; owner: "your" / "Alex's" mid-sentence.
+  return { self, who: self ? "You" : name, whose: self ? "Your" : `${name}'s`, owner: self ? "your" : `${name}'s` };
+}
+
+function personKpis(data, change) {
+  const { self, who, whose } = personWords(data);
+  const household = Number(data.household_month_expense);
+  const share = household ? Math.round(Number(data.month_expense) / household * 1000) / 10 : 0;
+  const net = Number(data.person_net_balance);
+  const balanceLabel = net > 0 ? (self ? "Owed to you" : `Owed to ${who}`) : net < 0 ? (self ? "You owe" : `${who} owes`) : "Settled up";
+  return [
+    [`${whose} spending this month`, money(data.month_expense, data.currency), `${data.receipt_count} receipt${data.receipt_count === 1 ? "" : "s"} · ${change}`, "accent"],
+    ["Share of household", `${share}%`, `of ${money(data.household_month_expense, data.currency)} household spending<span class="kpi-meter" aria-hidden="true"><i style="width:${Math.min(100, share)}%"></i></span>`, ""],
+    [balanceLabel, money(Math.abs(net), data.currency), "All time, as in Balances", ""],
+    ["Spent this year", money(data.year_expense, data.currency), data.person_is_guest ? `January to ${new Intl.DateTimeFormat("en", { month: "long" }).format(new Date(data.year, data.month - 1, 1))}` : `${money(data.month_income, data.currency)} income this month`, ""],
+  ];
+}
+
+function renderDashboardScope(data) {
+  const person = data.person_id !== null && data.person_id !== undefined;
+  const { self, whose, owner } = person ? personWords(data) : { self: true, whose: "", owner: "" };
+  $("#trend-title").textContent = person ? `${whose} income vs ${self ? "your" : "their"} spending` : "Income vs expenditure";
+  $("#trend-legend").innerHTML = person ? `<i class="income-dot"></i>Income <i class="expense-dot"></i>${escapeHtml(whose)} spending <i class="household-dot"></i>Household spending` : `<i class="income-dot"></i>Income <i class="expense-dot"></i>Expense`;
+  $("#category-eyebrow").textContent = person ? `This month · ${owner} share` : "This month";
+  $("#merchant-eyebrow").textContent = person ? `Where ${owner} money went` : "Where money went";
+  $("#pattern-title").textContent = person && !self ? `When ${data.person_name || "they"} spends` : "When you spend";
+  document.querySelectorAll(".household-scope").forEach((element) => { element.hidden = !person; });
+}
+
 function renderDashboard() {
   const data = state.dashboard;
   if (!data) return;
+  const person = data.person_id !== null && data.person_id !== undefined;
   const monthName = new Intl.DateTimeFormat("en", { month: "long" }).format(new Date(data.year, data.month - 1, 1));
-  $("#dashboard-subtitle").textContent = `${monthName} ${data.year} · approved receipts · ${data.currency}`;
+  $("#dashboard-subtitle").textContent = `${monthName} ${data.year} · ${person ? `${personWords(data).owner} share of approved receipts` : "approved receipts"} · ${data.currency}`;
+  renderDashboardScope(data);
   const change = data.month_change_percentage === null ? "No prior-month baseline" : `${Number(data.month_change_percentage) >= 0 ? "↑" : "↓"} ${Math.abs(Number(data.month_change_percentage))}% vs previous month`;
-  $("#dashboard-kpis").innerHTML = [
+  $("#dashboard-kpis").innerHTML = (person ? personKpis(data, change) : [
     ["Spent this month", money(data.month_expense, data.currency), `${data.receipt_count} approved receipt${data.receipt_count === 1 ? "" : "s"} · ${change}`, "accent"],
     ["Monthly balance", money(data.month_balance, data.currency), `${money(data.month_income, data.currency)} income`, ""],
     ["Spent this year", money(data.year_expense, data.currency), `January to ${monthName}`, ""],
     ["Average purchase", money(data.average_receipt, data.currency), `Largest ${money(data.largest_receipt, data.currency)}`, ""],
-  ].map(([label, value, meta, className]) => `<article class="kpi-card ${className}"><span class="kpi-label">${label}</span><strong class="kpi-value">${value}</strong><span class="kpi-meta">${meta}</span></article>`).join("");
+  ]).map(([label, value, meta, className]) => `<article class="kpi-card ${className}"><span class="kpi-label">${label}</span><strong class="kpi-value">${value}</strong><span class="kpi-meta">${meta}</span></article>`).join("");
   const alerts = [];
   if (data.draft_count) alerts.push(`${data.draft_count} draft receipt${data.draft_count === 1 ? " is" : "s are"} awaiting approval and not included.`);
   if (data.excluded_currency_count) alerts.push(`${data.excluded_currency_count} approved receipt${data.excluded_currency_count === 1 ? " uses" : "s use"} another currency and is not combined.`);
@@ -485,14 +545,15 @@ function renderDashboard() {
   const leadingMerchant = data.top_merchants_month[0];
   const leadingProduct = data.top_products[0];
   const insights = [
-    leadingCategory ? `<span><strong>${titleCase(leadingCategory.category)}</strong> is your largest category at ${money(leadingCategory.amount, data.currency)}.</span>` : "",
+    leadingCategory ? `<span><strong>${titleCase(leadingCategory.category)}</strong> is ${person ? personWords(data).owner : "your"} largest category at ${money(leadingCategory.amount, data.currency)}.</span>` : "",
     leadingMerchant ? `<span><strong>${escapeHtml(leadingMerchant.name)}</strong> is this month's top merchant.</span>` : "",
-    leadingProduct ? `<span><strong>${escapeHtml(titleCase(leadingProduct.description))}</strong> is your most frequently purchased product.</span>` : "",
+    leadingProduct ? `<span><strong>${escapeHtml(titleCase(leadingProduct.description))}</strong> is ${person ? "the household's" : "your"} most frequently purchased product.</span>` : "",
   ].filter(Boolean);
   $("#dashboard-alerts").innerHTML = `${alerts.length ? `<div class="dashboard-note">${alerts.map(escapeHtml).join(" ")}</div>` : ""}${insights.length ? `<div class="insight-strip">${insights.join("")}</div>` : ""}`;
   renderTrendChart(data);
   renderCategoryChart(data);
   renderMerchantChart();
+  renderMemberSpending();
   renderProducts(data);
   renderGroceryFamilies(data);
   renderSpendingPattern(data);
@@ -509,9 +570,29 @@ function renderSpendingPattern(data) {
   $("#spending-pattern-chart").innerHTML = points.map((point) => `<div class="pattern-column" title="${escapeHtml(point.label)}: ${money(point.amount, data.currency)}"><i style="height:${Math.max(1, Number(point.amount) / maximum * 100)}%"></i><small>${escapeHtml(point.label)}</small></div>`).join("");
 }
 
+function renderTrendTable(data) {
+  const person = Boolean(data.person_id);
+  const spending = person ? `${escapeHtml(personWords(data).whose)} spending` : "Expense";
+  $("#spending-trend-table").innerHTML = `<table><thead><tr><th>Month</th><th>Income</th><th>${spending}</th>${person ? "<th>Household spending</th>" : ""}</tr></thead><tbody>${data.monthly_trend.map((point) => `<tr><td>${point.label}</td><td>${money(point.income, data.currency)}</td><td>${money(point.expense, data.currency)}</td>${person ? `<td>${money(point.household_expense, data.currency)}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+}
+
 function renderTrendChart(data) {
+  renderTrendTable(data);
+  if (data.person_id) {
+    renderPersonTrendChart(data);
+    return;
+  }
   const maximum = Math.max(1, ...data.monthly_trend.flatMap((point) => [Number(point.expense), Number(point.income)]));
   $("#spending-trend-chart").innerHTML = `<div class="trend-bars">${data.monthly_trend.map((point) => `<div class="trend-month"><div class="trend-pair"><i class="trend-bar income" style="height:${Math.max(1, Number(point.income) / maximum * 100)}%" title="${point.label} income: ${money(point.income, data.currency)}"></i><i class="trend-bar expense" style="height:${Math.max(1, Number(point.expense) / maximum * 100)}%" title="${point.label} expense: ${money(point.expense, data.currency)}"></i></div><small>${point.label}</small></div>`).join("")}</div>`;
+}
+
+// One axis for all three: the household bar (gray) sits behind the person's
+// spending, so their share reads against the whole (emphasis, spec D12).
+function renderPersonTrendChart(data) {
+  const { whose } = personWords(data);
+  const maximum = Math.max(1, ...data.monthly_trend.flatMap((point) => [Number(point.expense), Number(point.income), Number(point.household_expense || 0)]));
+  const height = (value) => Math.max(1, Number(value) / maximum * 100);
+  $("#spending-trend-chart").innerHTML = `<div class="trend-bars">${data.monthly_trend.map((point) => `<div class="trend-month"><div class="trend-pair"><i class="trend-bar income" style="height:${height(point.income)}%" title="${point.label} income: ${money(point.income, data.currency)}"></i><span class="trend-stack" title="${point.label}: ${escapeHtml(whose)} spending ${money(point.expense, data.currency)} of ${money(point.household_expense, data.currency)} household"><i class="trend-bar household" style="height:${height(point.household_expense)}%"></i><i class="trend-bar expense person" style="height:${height(point.expense)}%"></i></span></div><small>${point.label}</small></div>`).join("")}</div>`;
 }
 
 function renderCategoryChart(data) {
@@ -534,6 +615,17 @@ function renderMerchantChart() {
   const period = $("#merchant-period").value;
   const merchants = period === "year" ? data.top_merchants_year : data.top_merchants_month;
   $("#top-merchants-chart").innerHTML = merchants.length ? merchants.map((merchant, index) => `<div class="rank-item"><span class="rank-number">${index + 1}</span><span class="rank-copy"><strong>${escapeHtml(merchant.name)}</strong><small>${merchant.receipt_count} receipt${merchant.receipt_count === 1 ? "" : "s"}${merchant.address ? ` · ${escapeHtml(merchant.address)}` : ""}</small></span><strong>${money(merchant.amount, data.currency)}</strong></div>`).join("") : `<div class="chart-empty">No merchant spending in this period.</div>`;
+}
+
+// Each person's share of the month's approved receipts, highest first (spec D1, D2).
+function renderMemberSpending() {
+  const data = state.dashboard;
+  if (!data) return;
+  const includeGuests = $("#member-spending-guests").checked;
+  const rows = data.member_spending.filter((row) => includeGuests || !row.is_guest);
+  const maximum = Math.max(1, ...rows.map((row) => Number(row.amount)));
+  const selected = data.person_id;
+  $("#member-spending-chart").innerHTML = rows.length ? rows.map((row, index) => `<div class="rank-item member-spend-row${selected && row.user_id !== selected ? " muted-row" : ""}${row.user_id === selected ? " selected-row" : ""}" role="button" tabindex="0" data-dashboard-person="${row.user_id}" title="Show ${escapeHtml(row.display_name || "this person")}'s spending"><span class="rank-number">${index + 1}</span><span class="rank-copy"><strong>${escapeHtml(row.display_name || "Unknown member")}${row.user_id === state.user.user_id ? " (you)" : ""}${row.is_guest ? ' <small class="muted">guest</small>' : ""}${row.is_active ? "" : ' <small class="muted">former</small>'}</strong><i class="member-spend-bar" style="width:${Math.max(2, Number(row.amount) / maximum * 100)}%"></i></span><strong>${money(row.amount, data.currency)}</strong></div>`).join("") : `<div class="chart-empty">No approved spending for this month.</div>`;
 }
 
 function renderProducts(data) {
@@ -1059,14 +1151,29 @@ function bindEvents() {
     if (created) await activateHousehold(created.household_id);
   });
   $$(".nav-button[data-view]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view)));
+  $("#dashboard-period-form").addEventListener("change", (event) => {
+    if (event.target.id === "dashboard-person") state.dashboardPerson = event.target.value;
+  });
   $("#dashboard-period-form").addEventListener("change", () => loadDashboard().catch((error) => notify(error.message, true)));
   $("#merchant-period").addEventListener("change", renderMerchantChart);
+  $("#member-spending-guests").addEventListener("change", renderMemberSpending);
+  const showPerson = (target) => {
+    const row = target.closest("[data-dashboard-person]");
+    if (!row) return;
+    state.dashboardPerson = row.dataset.dashboardPerson === state.user.user_id ? "me" : row.dataset.dashboardPerson;
+    loadDashboard().catch((error) => notify(error.message, true));
+  };
+  $("#member-spending-chart").addEventListener("click", (event) => showPerson(event.target));
+  $("#member-spending-chart").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showPerson(event.target); }
+  });
   $("#spending-pattern-period").addEventListener("change", () => renderSpendingPattern(state.dashboard));
   $("#receipt-search-form").addEventListener("submit", async (event) => { event.preventDefault(); await loadReceipts(); });
   $("[data-clear-receipt-search]").addEventListener("click", async () => { $("#receipt-search-form").reset(); await loadReceipts(); });
   $("#export-dashboard-csv").addEventListener("click", () => {
     const { year, month } = dashboardPeriod();
-    window.location.assign(`/dashboard/export.csv?year=${year}&month=${month}`);
+    const personId = dashboardPersonId();
+    window.location.assign(`/dashboard/export.csv?year=${year}&month=${month}${personId ? `&person_id=${personId}` : ""}`);
   });
   $("#print-dashboard").addEventListener("click", () => window.print());
   $("#show-capture-receipt").addEventListener("click", () => {
@@ -1183,7 +1290,10 @@ function bindEvents() {
 
   $("#item-form").addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); const editId = data.get("edit_id");
-    const payload = { description: data.get("description"), line_type: data.get("line_type"), line_total: data.get("line_total") };
+    const lineType = data.get("line_type");
+    // A discount is stored as a negative amount; people type it as "2.00".
+    const lineTotal = lineType === "discount" ? (-Math.abs(Number(data.get("line_total")))).toFixed(2) : data.get("line_total");
+    const payload = { description: data.get("description"), line_type: lineType, line_total: lineTotal };
     if (!editId) payload.position = Math.max(0, ...state.items.map((item) => item.position)) + 1;
     const path = editId ? `/receipts/${state.receipt.id}/items/${editId}` : `/receipts/${state.receipt.id}/items`;
     const result = await run(() => api(path, { method: editId ? "PATCH" : "POST", body: JSON.stringify(payload) }), editId ? "Item updated" : "Item added").catch(() => null);
@@ -1193,7 +1303,7 @@ function bindEvents() {
 
   $("#item-list").addEventListener("click", async (event) => {
     const edit = event.target.closest("[data-edit-item]"); const remove = event.target.closest("[data-delete-item]");
-    if (edit) { const item = state.items.find((entry) => entry.id === edit.dataset.editItem); const form = $("#item-form"); form.elements.edit_id.value = item.id; form.elements.description.value = item.description; form.elements.line_type.value = item.line_type; form.elements.line_total.value = item.line_total; form.querySelector("button[type=submit]").textContent = "Save item"; $("[data-cancel-item]").hidden = false; form.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    if (edit) { const item = state.items.find((entry) => entry.id === edit.dataset.editItem); const form = $("#item-form"); form.elements.edit_id.value = item.id; form.elements.description.value = item.description; form.elements.line_type.value = item.line_type; form.elements.line_total.value = item.line_type === "discount" ? Math.abs(Number(item.line_total)).toFixed(2) : item.line_total; form.querySelector("button[type=submit]").textContent = "Save item"; $("[data-cancel-item]").hidden = false; form.scrollIntoView({ behavior: "smooth", block: "center" }); }
     if (remove && confirm("Delete this item?")) { const result = await run(() => api(`/receipts/${state.receipt.id}/items/${remove.dataset.deleteItem}`, { method: "DELETE" }), "Item deleted").catch(() => false); if (result !== false) await refreshReceipt(); }
   });
 

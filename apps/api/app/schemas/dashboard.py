@@ -30,11 +30,20 @@ class DashboardProduct(BaseModel):
     amount: Decimal
 
 
+class DashboardMemberSpend(BaseModel):
+    user_id: str
+    display_name: str | None
+    is_guest: bool
+    is_active: bool
+    amount: Decimal
+
+
 class DashboardTrendPoint(BaseModel):
     month: int
     label: str
     expense: Decimal
     income: Decimal
+    household_expense: Decimal | None = None
 
 
 class DashboardSpendPoint(BaseModel):
@@ -71,3 +80,10 @@ class DashboardResponse(BaseModel):
     grocery_families: list[DashboardBreakdown] = Field(default_factory=list)
     daily_spending: list[DashboardSpendPoint] = Field(default_factory=list)
     weekly_spending: list[DashboardSpendPoint] = Field(default_factory=list)
+    member_spending: list[DashboardMemberSpend] = Field(default_factory=list)
+    # Person view (spec D7-D9): set only when a person is selected.
+    person_id: str | None = None
+    person_name: str | None = None
+    person_is_guest: bool = False
+    household_month_expense: Decimal | None = None
+    person_net_balance: Decimal | None = None

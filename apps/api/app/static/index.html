@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#18392b" />
     <title>Expense Intelligence</title>
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/static/styles.css?v=20261207-guest-members" />
-    <script src="/static/app.js?v=20261207-guest-members" defer></script>
+    <link rel="stylesheet" href="/static/styles.css?v=20261207-person-view" />
+    <script src="/static/app.js?v=20261207-person-view" defer></script>
     <script src="/static/js/product-intelligence.js?v=20260805-product-knowledge" defer></script>
   </head>
   <body>
@@ -81,6 +81,7 @@
           <div><p class="eyebrow">Household intelligence</p><h1>Spending dashboard</h1><p id="dashboard-subtitle" class="muted">Approved spending at a glance.</p></div>
           <div class="dashboard-controls">
             <form id="dashboard-period-form" class="period-picker">
+              <label>View<select id="dashboard-person" name="person" aria-label="Whose spending to show"></select></label>
               <label>Month<select name="month"></select></label>
               <label>Year<select name="year"></select></label>
             </form>
@@ -94,27 +95,32 @@
         <div id="dashboard-kpis" class="dashboard-kpis"></div>
         <div class="dashboard-grid">
           <section class="card chart-card dashboard-span-2">
-            <div class="section-heading"><div><p class="eyebrow">Cash flow</p><h2>Income vs expenditure</h2></div><span class="chart-legend"><i class="income-dot"></i>Income <i class="expense-dot"></i>Expense</span></div>
+            <div class="section-heading"><div><p class="eyebrow">Cash flow</p><h2 id="trend-title">Income vs expenditure</h2></div><span id="trend-legend" class="chart-legend"><i class="income-dot"></i>Income <i class="expense-dot"></i>Expense</span></div>
             <div id="spending-trend-chart" class="trend-chart"></div>
+            <details class="trend-table"><summary>Show as table</summary><div id="spending-trend-table"></div></details>
           </section>
           <section class="card chart-card">
-            <div class="section-heading"><div><p class="eyebrow">This month</p><h2>Category breakdown</h2></div></div>
+            <div class="section-heading"><div><p id="category-eyebrow" class="eyebrow">This month</p><h2>Category breakdown</h2></div></div>
             <div id="category-chart" class="category-chart"></div>
           </section>
           <section class="card chart-card">
-            <div class="section-heading"><div><p class="eyebrow">Where money went</p><h2>Top merchants</h2></div><select id="merchant-period"><option value="month">Month</option><option value="year">Year</option></select></div>
+            <div class="section-heading"><div><p id="merchant-eyebrow" class="eyebrow">Where money went</p><h2>Top merchants</h2></div><select id="merchant-period"><option value="month">Month</option><option value="year">Year</option></select></div>
             <div id="top-merchants-chart" class="rank-list"></div>
           </section>
           <section class="card chart-card dashboard-span-2">
-            <div class="section-heading"><div><p class="eyebrow">Shopping habits</p><h2>Most purchased products</h2></div><span class="muted">Ranked by purchase frequency</span></div>
+            <div class="section-heading"><div><p class="eyebrow">Who spent it</p><h2>Spending per member</h2></div><label class="check-inline"><input id="member-spending-guests" type="checkbox" /> Include guests</label></div>
+            <div id="member-spending-chart" class="rank-list"></div>
+          </section>
+          <section class="card chart-card dashboard-span-2">
+            <div class="section-heading"><div><p class="eyebrow">Shopping habits<span class="household-scope" hidden> · whole household</span></p><h2>Most purchased products</h2></div><span class="muted">Ranked by purchase frequency</span></div>
             <div id="top-products-table" class="product-table"></div>
           </section>
           <section class="card chart-card">
-            <div class="section-heading"><div><p class="eyebrow">Groceries</p><h2>Product-family breakdown</h2></div><span class="muted">Milk, pizza and more</span></div>
+            <div class="section-heading"><div><p class="eyebrow">Groceries<span class="household-scope" hidden> · whole household</span></p><h2>Product-family breakdown</h2></div><span class="muted">Milk, pizza and more</span></div>
             <div id="grocery-family-chart" class="rank-list"></div>
           </section>
           <section class="card chart-card">
-            <div class="section-heading"><div><p class="eyebrow">Spending pattern</p><h2>When you spend</h2></div><select id="spending-pattern-period"><option value="day">Day</option><option value="week">Week</option><option value="year">Year</option></select></div>
+            <div class="section-heading"><div><p class="eyebrow">Spending pattern</p><h2 id="pattern-title">When you spend</h2></div><select id="spending-pattern-period"><option value="day">Day</option><option value="week">Week</option><option value="year">Year</option></select></div>
             <div id="spending-pattern-chart" class="pattern-chart"></div>
           </section>
         </div>
@@ -270,6 +276,7 @@
                   <label>Type<select name="line_type"><option>product</option><option>deposit</option><option>discount</option><option>fee</option><option>tax</option><option>adjustment</option></select></label>
                   <label>Amount<input name="line_total" type="number" step="0.01" inputmode="decimal" required /></label>
                 </div>
+                <p class="muted field-hint">For a discount, enter the amount saved (for example 0.50); it is deducted from the receipt.</p>
                 <div class="form-actions"><button class="secondary" type="submit">Add item</button><button class="text-button" type="button" data-cancel-item hidden>Cancel edit</button></div>
               </form>
               <div id="item-list" class="line-list"></div>

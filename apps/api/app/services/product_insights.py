@@ -5,6 +5,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Merchant, Product, Receipt, ReceiptItem
+from app.services.product_scope import is_product_line
 from app.schemas.product import ProductInsightCounts
 from app.services.product import ProductMatch, match_receipt_item
 
@@ -26,7 +27,7 @@ def product_insight_counts(
             .join(Receipt, Receipt.id == ReceiptItem.receipt_id)
             .where(
                 ReceiptItem.household_id == household_id,
-                ReceiptItem.line_type == "product",
+                is_product_line(),
                 Receipt.status != "voided",
             )
             .group_by(ReceiptItem.product_match_status)
@@ -69,7 +70,7 @@ def list_product_insights(
         .join(Product, Product.id == ReceiptItem.product_id, isouter=True)
         .where(
             ReceiptItem.household_id == household_id,
-            ReceiptItem.line_type == "product",
+            is_product_line(),
             Receipt.status != "voided",
         )
     )

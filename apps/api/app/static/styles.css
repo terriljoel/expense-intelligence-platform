@@ -162,13 +162,13 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 .chart-card { min-width: 0; }
 .chart-legend { display: flex; gap: 7px; align-items: center; color: var(--muted); font-size: .74rem; }
 .chart-legend i { width: 9px; height: 9px; margin-left: 6px; border-radius: 3px; }
-.income-dot { background: #76b38c; }.expense-dot { background: #d89962; }
+.income-dot { background: #00a888; }.expense-dot { background: #f47230; }
 .trend-chart { min-height: 250px; margin-top: 20px; }
 .trend-bars { display: grid; grid-template-columns: repeat(12, minmax(22px, 1fr)); gap: 8px; height: 220px; align-items: end; border-bottom: 1px solid var(--line); }
 .trend-month { display: grid; grid-template-rows: 1fr auto; height: 100%; gap: 7px; text-align: center; }
 .trend-pair { display: flex; gap: 3px; height: 100%; align-items: end; justify-content: center; }
 .trend-bar { width: min(14px, 42%); min-height: 2px; border-radius: 4px 4px 1px 1px; transition: height .25s ease; }
-.trend-bar.income { background: #76b38c; }.trend-bar.expense { background: #d89962; }
+.trend-bar.income { background: #00a888; }.trend-bar.expense { background: #f47230; }
 .trend-month small { color: var(--muted); font-size: .66rem; }
 .category-chart { display: grid; grid-template-columns: 145px 1fr; gap: 22px; align-items: center; margin-top: 20px; }
 .donut { display: grid; width: 145px; aspect-ratio: 1; place-items: center; border-radius: 50%; }
@@ -311,3 +311,23 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 .line-copy small.split-line { margin-top: 3px; color: var(--green-dark); }
 .balance-intro { margin: -12px 0 18px; }
 #split-totals:not(:empty) { margin-bottom: 4px; }
+.field-hint { margin: -4px 0 0; font-size: .8rem; }
+.member-spend-bar { display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: #4f8c68; }
+.check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; white-space: nowrap; }
+/* Dashboard person view (spec D11, D12) */
+.household-dot { background: #c9d3cc; }
+.trend-stack { position: relative; display: flex; justify-content: center; align-items: end; width: min(14px, 42%); height: 100%; }
+.trend-stack .trend-bar { position: absolute; bottom: 0; }
+.trend-bar.household { width: 100%; background: #c9d3cc; }
+.trend-bar.person { width: 64%; box-shadow: 0 0 0 2px var(--paper); }
+.kpi-meter { display: block; height: 6px; margin-top: 8px; border-radius: 3px; background: var(--green-soft); overflow: hidden; }
+.kpi-meter i { display: block; height: 100%; border-radius: 3px; background: var(--green); }
+.member-spend-row { cursor: pointer; border-radius: 8px; }
+.member-spend-row:hover, .member-spend-row:focus-visible { background: var(--canvas); outline: none; }
+.member-spend-row.muted-row .member-spend-bar { background: #c9d3cc; }
+.member-spend-row.selected-row strong { color: var(--green-dark); }
+.trend-table { margin-top: 10px; font-size: .82rem; }
+.trend-table summary { cursor: pointer; color: var(--muted); }
+.trend-table table { width: 100%; margin-top: 6px; border-collapse: collapse; }
+.trend-table th, .trend-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.trend-table th:first-child, .trend-table td:first-child { text-align: left; }
