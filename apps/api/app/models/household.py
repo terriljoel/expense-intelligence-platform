@@ -69,11 +69,17 @@ class Household(Base):
     )
 
 
+# Roles that let a person open the household (log in, switch to it). Guests
+# never log in; `linked` people belong to another household and only take
+# part in splits here (specs/cross-household X6).
+ACCESS_ROLES = ("owner", "member")
+
+
 class HouseholdMember(Base):
     __tablename__ = "household_members"
     __table_args__ = (
         CheckConstraint(
-            "role IN ('owner', 'member', 'guest')",
+            "role IN ('owner', 'member', 'guest', 'linked')",
             name="household_members_role_valid",
         ),
     )

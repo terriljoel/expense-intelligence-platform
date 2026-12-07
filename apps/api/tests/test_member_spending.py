@@ -21,7 +21,9 @@ def _receipt(
     purchase_date: str = "2026-12-05",
     status: str = "approved",
     category: str = "groceries",
+    household_id: UUID | None = None,
 ) -> None:
+    """A receipt in the acting household (`household_id` when acting elsewhere)."""
     client = household.client
     total = str(sum(Decimal(line) for line in lines))
     response = client.post(
@@ -51,7 +53,7 @@ def _receipt(
         assert response.status_code == 200, response.text
     household.session.add(
         ReceiptPayment(
-            household_id=household.household_id,
+            household_id=household_id or household.household_id,
             receipt_id=UUID(receipt_id),
             user_id=payer,
             amount=Decimal(total),

@@ -331,3 +331,5 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 .trend-table table { width: 100%; margin-top: 6px; border-collapse: collapse; }
 .trend-table th, .trend-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: right; }
 .trend-table th:first-child, .trend-table td:first-child { text-align: left; }
+.linked-ledger-title { margin: 14px 0 4px; font-size: .95rem; color: var(--muted); }
+#shared-receipts-card { margin-top: 16px; }

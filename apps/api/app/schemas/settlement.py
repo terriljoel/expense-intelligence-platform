@@ -16,6 +16,8 @@ class SettlementCreate(BaseModel):
     currency: str
     settled_on: date = Field(default_factory=date.today)
     note: str | None = Field(default=None, max_length=500)
+    # Record it in a linked household's ledger instead of ours (X11).
+    ledger_household_id: UUID | None = None
 
     @field_validator("currency")
     @classmethod
@@ -48,6 +50,7 @@ class MemberBalanceResponse(BaseModel):
     user_id: UUID
     display_name: str | None
     is_active: bool
+    household_name: str | None = None  # a linked person's own household
     paid: Decimal
     consumed: Decimal
     settlements_sent: Decimal
@@ -61,3 +64,24 @@ class CurrencyBalanceResponse(BaseModel):
 
     currency: str
     members: list[MemberBalanceResponse]
+
+
+class CounterpartResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: UUID
+    display_name: str | None
+    net: Decimal
+
+
+class LinkedBalanceResponse(BaseModel):
+    """Our people in a linked household's ledger (cross-household X10)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    household_id: UUID
+    household_name: str
+    currency: str
+    ours: list[MemberBalanceResponse]
+    counterparts: list[CounterpartResponse]
+    settlements: list[SettlementResponse]

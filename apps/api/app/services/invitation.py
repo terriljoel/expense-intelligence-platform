@@ -15,6 +15,7 @@ from app.models import (
     User,
     UserCredential,
 )
+from app.services.household_link import sync_links_after_membership_change
 from app.services.auth import hash_token, password_hash
 
 
@@ -54,7 +55,11 @@ def create_invitation(
                 "user_id": existing_user_id,
             },
         )
-        if existing_membership is not None and existing_membership.is_active:
+        if (
+            existing_membership is not None
+            and existing_membership.is_active
+            and existing_membership.role != "linked"  # may join for real
+        ):
             raise InvitationConflictError
     now = datetime.now(UTC)
     session.execute(
@@ -190,6 +195,7 @@ def accept_invitation(
     )
     invitation.accepted_at = datetime.now(UTC)
     session.flush()
+    sync_links_after_membership_change(session, invitation.household_id)
     return invitation
 
 
@@ -222,7 +228,11 @@ def accept_existing_user_invitation(
             "user_id": user_id,
         },
     )
-    if existing_membership is not None and existing_membership.is_active:
+    if (
+        existing_membership is not None
+        and existing_membership.is_active
+        and existing_membership.role != "linked"  # a linked person joins for real
+    ):
         raise InvitationConflictError
     if existing_membership is None:
         session.add(
@@ -238,4 +248,5 @@ def accept_existing_user_invitation(
         existing_membership.joined_at = datetime.now(UTC)
     invitation.accepted_at = datetime.now(UTC)
     session.flush()
+    sync_links_after_membership_change(session, invitation.household_id)
     return invitation

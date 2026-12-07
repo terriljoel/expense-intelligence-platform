@@ -65,7 +65,9 @@ async function api(path, options = {}) {
     }
     throw error;
   }
-  return response.status === 204 ? null : response.json();
+  if (response.status === 204) return null;
+  const text = await response.text(); // 202 and similar may have no body
+  return text ? JSON.parse(text) : null;
 }
 
 function readableBytes(bytes) {
@@ -302,7 +304,13 @@ function isGuest(id) {
   return state.members.find((member) => member.user_id === id)?.role === "guest";
 }
 
+function isLinked(id) {
+  return state.members.find((member) => member.user_id === id)?.role === "linked";
+}
+
 function memberLabel(id) {
+  const member = state.members.find((entry) => entry.user_id === id);
+  if (member?.role === "linked") return `${memberName(id)} · ${member.linked_household_name || "linked household"}`;
   return `${memberName(id)}${isGuest(id) ? " (guest)" : ""}`;
 }
 
@@ -324,6 +332,7 @@ function switchView(name) {
   }
   if (name === "income") renderIncome();
   if (name === "members") loadMembers().catch((error) => notify(error.message, true));
+  if (name === "receipts") loadSharedReceipts().catch((error) => notify(error.message, true));
   if (name === "balances") loadBalances().catch((error) => notify(error.message, true));
   if (name === "dashboard") loadDashboard().catch((error) => notify(error.message, true));
   if (name === "products") window.productIntelligence.load().catch((error) => notify(error.message, true));
@@ -356,13 +365,14 @@ async function loadMembers() {
   const canAdminister = canAdministerHousehold();
   $("#invitation-admin-card").hidden = !canAdminister;
   state.invitations = canAdminister ? await api("/household/invitations") : [];
+  state.links = await api("/household-links");
   renderMembers();
 }
 
 function renderMembers() {
   const canAdminister = canAdministerHousehold();
   const isOwner = canAdministerHousehold();
-  const people = state.members.filter((member) => member.role !== "guest");
+  const people = state.members.filter((member) => member.role !== "guest" && member.role !== "linked");
   $("#member-count").textContent = `${people.length} member${people.length === 1 ? "" : "s"}`;
   $("#member-list").innerHTML = people.map((member) => {
     const isSelf = member.user_id === state.user.user_id;
@@ -373,6 +383,7 @@ function renderMembers() {
     return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(member.display_name)}${isSelf ? " (you)" : ""}</strong><small>${escapeHtml(member.email || "No email")} · joined ${formatTime(member.joined_at)}</small></div><div class="member-actions">${canChange ? `<select data-member-role="${member.user_id}" aria-label="Role for ${escapeHtml(member.display_name)}">${roleOptions}</select>` : `<span class="status">${titleCase(member.role)}</span>`}${canResetPassword ? `<button class="icon-button" data-reset-password="${member.user_id}" data-member-name="${escapeHtml(member.display_name)}">Reset password</button>` : ""}${canRemove ? `<button class="icon-button delete" data-remove-member="${member.user_id}">Remove</button>` : ""}</div></div>`;
   }).join("") || `<p class="muted">No members found.</p>`;
   renderGuests();
+  renderLinkedHouseholds();
   $("#pending-invitation-list").innerHTML = state.invitations.map((invitation) => `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(invitation.email)}</strong><small>${titleCase(invitation.role)} · expires ${formatTime(invitation.expires_at)}</small></div><button class="icon-button delete" data-cancel-invitation="${invitation.id}">Cancel</button></div>`).join("") || `<p class="muted">No pending invitations.</p>`;
   $("#household-settings-card").hidden = !canAdminister;
   const form = $("#household-settings-form");
@@ -486,7 +497,7 @@ function renderDashboardPicker() {
     seen.add(id);
     (guest ? guests : members).push(`<option value="${id}">${escapeHtml(name || "Former member")}${former ? " (former)" : ""}</option>`);
   };
-  state.members.forEach((member) => add(member.user_id, member.display_name, member.role === "guest", false));
+  state.members.filter((member) => member.role !== "linked").forEach((member) => add(member.user_id, member.display_name, member.role === "guest", false));
   (state.dashboard?.member_spending || []).forEach((row) => add(row.user_id, row.display_name, row.is_guest, !row.is_active));
   select.innerHTML = `<option value="me">Me (${escapeHtml(state.user.display_name || "you")})</option><option value="household">Household</option>${members.length ? `<optgroup label="Members">${members.join("")}</optgroup>` : ""}${guests.length ? `<optgroup label="Guests">${guests.join("")}</optgroup>` : ""}`;
   select.value = state.dashboardPerson || "me";
@@ -821,9 +832,11 @@ function fillSplitForm() {
   const existing = currentSplit(scope);
   form.elements.split_type.value = existing.type || "equal";
   const values = new Map(existing.shares.map((share) => [share.user_id, share.value]));
-  const people = [...state.members.map((member) => member.user_id), ...[...values.keys()].filter((id) => !state.members.some((member) => member.user_id === id))];
+  const rank = (member) => (member.role === "linked" ? 2 : member.role === "guest" ? 1 : 0);
+  const ordered = [...state.members].sort((a, b) => rank(a) - rank(b));
+  const people = [...ordered.map((member) => member.user_id), ...[...values.keys()].filter((id) => !state.members.some((member) => member.user_id === id))];
   $("#split-members").innerHTML = people.map((userId) => {
-    const checked = existing.type ? values.has(userId) : !isGuest(userId);
+    const checked = existing.type ? values.has(userId) : !isGuest(userId) && !isLinked(userId);
     return `<div class="split-member"><label class="split-check"><input type="checkbox" data-split-user="${userId}"${checked ? " checked" : ""} /> ${escapeHtml(memberLabel(userId))}</label><input type="number" step="0.01" inputmode="decimal" data-split-value="${userId}" value="${values.get(userId) ?? ""}" aria-label="Value for ${escapeHtml(memberName(userId))}" /></div>`;
   }).join("");
   $("#clear-split").hidden = !existing.type;
@@ -876,10 +889,12 @@ function splitPath(scope) {
 }
 
 async function loadBalances() {
-  const [balances, settlements] = await Promise.all([api("/balances"), api("/settlements"), ensureMembers()]);
+  const [balances, settlements, linked] = await Promise.all([api("/balances"), api("/settlements"), api("/balances/linked"), ensureMembers()]);
   state.balances = balances;
   state.settlements = settlements;
+  state.linkedBalances = linked;
   renderBalances();
+  renderLinkedBalances();
 }
 
 function personName(userId) {
@@ -897,7 +912,7 @@ function renderBalances() {
       const net = Number(member.net);
       const status = net > 0 ? `<span class="status ok">Is owed ${money(net, currency.currency)}</span>` : net < 0 ? `<span class="status bad">Owes ${money(-net, currency.currency)}</span>` : `<span class="status">Settled</span>`;
       const settleUps = Number(member.settlements_sent) || Number(member.settlements_received) ? ` · settle-ups sent ${money(member.settlements_sent, currency.currency)}, received ${money(member.settlements_received, currency.currency)}` : "";
-      return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(member.display_name || "Former member")}${member.user_id === state.user.user_id ? " (you)" : ""}${isGuest(member.user_id) ? " · guest" : ""}${member.is_active ? "" : " · former member"}</strong><small>Paid ${money(member.paid, currency.currency)} · their share ${money(member.consumed, currency.currency)}${settleUps}</small></div><div class="line-actions">${status}${net < 0 ? `<button class="icon-button" data-settle-user="${member.user_id}" data-settle-currency="${escapeHtml(currency.currency)}">Settle up</button>` : ""}</div></div>`;
+      return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(member.display_name || "Former member")}${member.user_id === state.user.user_id ? " (you)" : ""}${isGuest(member.user_id) ? " · guest" : ""}${member.household_name ? ` · ${escapeHtml(member.household_name)}` : ""}${member.is_active ? "" : " · former member"}</strong><small>Paid ${money(member.paid, currency.currency)} · their share ${money(member.consumed, currency.currency)}${settleUps}</small></div><div class="line-actions">${status}${net < 0 ? `<button class="icon-button" data-settle-user="${member.user_id}" data-settle-currency="${escapeHtml(currency.currency)}">Settle up</button>` : ""}</div></div>`;
     }).join("")}</section>`).join("") : `<section class="card"><p class="muted">No shared spending yet. Split a receipt and approve it to see who owes whom.</p></section>`;
 
   const options = state.members.map((member) => `<option value="${member.user_id}">${escapeHtml(memberLabel(member.user_id))}</option>`).join("");
@@ -917,10 +932,75 @@ function renderBalances() {
   }).join("") : `<p class="muted">No settle-ups recorded.</p>`;
 }
 
+// Our people in linked households' ledgers (cross-household X10, X11).
+function renderLinkedBalances() {
+  const entries = state.linkedBalances || [];
+  $("#linked-balance-list").innerHTML = entries.length ? `<section class="card"><div class="section-heading"><h2>With other households</h2><span class="muted">Shares of their receipts; settle up in their ledger</span></div>${entries.map((entry, index) => {
+    const ours = entry.ours.map((member) => {
+      const net = Number(member.net);
+      const status = net > 0 ? `<span class="status ok">Is owed ${money(net, entry.currency)}</span>` : net < 0 ? `<span class="status bad">Owes ${money(-net, entry.currency)}</span>` : `<span class="status">Settled</span>`;
+      return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(member.display_name || "Former member")}${member.user_id === state.user.user_id ? " (you)" : ""}</strong><small>Share ${money(member.consumed, entry.currency)} at ${escapeHtml(entry.household_name)}${entry.counterparts.length ? ` · settle with ${entry.counterparts.map((person) => escapeHtml(person.display_name || "someone")).join(", ")}` : ""}</small></div><div class="line-actions">${status}${net < 0 && entry.counterparts.length ? `<button class="icon-button" data-linked-settle="${index}" data-linked-user="${member.user_id}">Settle up</button>` : ""}</div></div>`;
+    }).join("");
+    return `<h3 class="linked-ledger-title">${escapeHtml(entry.household_name)} · ${escapeHtml(entry.currency)}</h3>${ours}`;
+  }).join("")}</section>` : "";
+}
+
 function renderGuests() {
   const guests = state.members.filter((member) => member.role === "guest");
   $("#guest-count").textContent = `${guests.length} guest${guests.length === 1 ? "" : "s"}`;
   $("#guest-list").innerHTML = guests.map((guest) => `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(guest.display_name)}</strong><small>Guest · added ${formatTime(guest.joined_at)}</small></div><div class="line-actions"><button class="icon-button" data-rename-guest="${guest.user_id}">Rename</button><button class="icon-button delete" data-remove-guest="${guest.user_id}">Remove</button></div></div>`).join("") || `<p class="muted">No guests yet.</p>`;
+}
+
+// Linked households (cross-household X16): requests, answers, unlink.
+function renderLinkedHouseholds() {
+  const links = state.links || [];
+  const admin = canAdministerHousehold();
+  const linked = links.filter((link) => link.status === "accepted");
+  $("#linked-count").textContent = `${linked.length} linked`;
+  $("#linked-household-list").innerHTML = links.map((link) => {
+    const people = state.members.filter((member) => member.role === "linked" && member.linked_household_name === link.other_household_name).map((member) => member.display_name);
+    if (link.status === "accepted") {
+      return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(link.other_household_name || "Linked household")}</strong><small>Linked${people.length ? ` · ${escapeHtml(people.join(", "))}` : ""}</small></div><div class="line-actions">${admin ? `<button class="icon-button delete" data-unlink="${link.id}" data-link-name="${escapeHtml(link.other_household_name || "")}">Unlink</button>` : ""}</div></div>`;
+    }
+    if (link.direction === "incoming") {
+      return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(link.other_household_name || "A household")} wants to link</strong><small>Asked by ${escapeHtml(link.requested_by_name || "someone")} · ${formatTime(link.created_at)}</small></div><div class="line-actions">${admin ? `<button class="icon-button" data-accept-link="${link.id}">Accept</button><button class="icon-button delete" data-decline-link="${link.id}">Decline</button>` : `<span class="muted">An owner can accept</span>`}</div></div>`;
+    }
+    return `<div class="setting-item"><div class="line-copy"><strong>Waiting for ${escapeHtml(link.invited_email || "")}</strong><small>Requested ${formatTime(link.created_at)}</small></div><div class="line-actions"><button class="icon-button delete" data-cancel-link="${link.id}">Cancel</button></div></div>`;
+  }).join("") || `<p class="muted">No linked households yet.</p>`;
+}
+
+function bindLinkEvents() {
+  const form = $("#link-request-form");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const result = await run(() => api("/household-links", { method: "POST", body: JSON.stringify({ email: form.elements.email.value }) }), "Request sent. If that person uses the app, an owner of their household can accept it.").catch(() => false);
+    if (result !== false) { form.reset(); await loadMembers(); }
+  });
+  $("#linked-household-list").addEventListener("click", async (event) => {
+    const accept = event.target.closest("[data-accept-link]");
+    const decline = event.target.closest("[data-decline-link]");
+    const cancel = event.target.closest("[data-cancel-link]");
+    const remove = event.target.closest("[data-unlink]");
+    let request = null;
+    if (accept) request = [`/household-links/${accept.dataset.acceptLink}/accept`, "Households linked"];
+    if (decline) request = [`/household-links/${decline.dataset.declineLink}/decline`, "Request declined"];
+    if (cancel) request = [`/household-links/${cancel.dataset.cancelLink}/cancel`, "Request cancelled"];
+    if (remove && confirm(`Unlink ${remove.dataset.linkName || "this household"}? Past splits and balances stay; new splits with them stop.`)) request = [`/household-links/${remove.dataset.unlink}/unlink`, "Households unlinked"];
+    if (!request) return;
+    const result = await run(() => api(request[0], { method: "POST" }), request[1]).catch(() => false);
+    if (result !== false) { state.members = []; await loadMembers(); }
+  });
+}
+
+async function loadSharedReceipts() {
+  const shared = await api("/shared-receipts");
+  $("#shared-receipts-card").hidden = !shared.length;
+  $("#shared-receipt-count").textContent = `${shared.length} receipt${shared.length === 1 ? "" : "s"}`;
+  $("#shared-receipt-list").innerHTML = shared.map((receipt) => {
+    const paid = receipt.paid_by.map((person) => escapeHtml(person.display_name || "Someone")).join(", ");
+    const shares = receipt.shares.map((person) => `${escapeHtml(person.display_name || "Someone")} ${money(person.amount, receipt.currency)}`).join(" · ");
+    return `<div class="line-item"><div class="line-copy"><strong>${escapeHtml(receipt.merchant_name || "Unspecified merchant")} · ${escapeHtml(receipt.household_name)}</strong><small>${formatDate(receipt.purchase_date)} · ${titleCase(receipt.category)} · paid by ${paid}</small><small>${shares}</small></div><span class="receipt-amount">${money(receipt.stated_total, receipt.currency)}</span></div>`;
+  }).join("");
 }
 
 function resetGuestForm() {
@@ -998,9 +1078,29 @@ function bindSplitEvents() {
     const payload = {
       from_user_id: data.get("from_user_id"), to_user_id: data.get("to_user_id"), amount: data.get("amount"),
       currency: String(data.get("currency")).toUpperCase(), settled_on: data.get("settled_on"), note: data.get("note") || null,
+      ledger_household_id: data.get("ledger_household_id") || null,
     };
     const result = await run(() => api("/settlements", { method: "POST", body: JSON.stringify(payload) }), "Settle-up recorded").catch(() => null);
-    if (result) { settlementForm.elements.amount.value = ""; settlementForm.elements.note.value = ""; await loadBalances(); }
+    if (result) { settlementForm.elements.amount.value = ""; settlementForm.elements.note.value = ""; setSettlementLedger(null); await loadBalances(); }
+  });
+  const setSettlementLedger = (entry) => {
+    settlementForm.elements.ledger_household_id.value = entry ? entry.household_id : "";
+    $("#settlement-ledger-note").hidden = !entry;
+    $("#settlement-ledger-note").textContent = entry ? `Recorded in ${entry.household_name}'s ledger.` : "";
+  };
+  $("#linked-balance-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-linked-settle]");
+    if (!button) return;
+    const entry = state.linkedBalances[Number(button.dataset.linkedSettle)];
+    const debtor = entry.ours.find((member) => member.user_id === button.dataset.linkedUser);
+    const creditor = [...entry.counterparts].sort((a, b) => Number(b.net) - Number(a.net))[0];
+    setSettlementLedger(entry);
+    settlementForm.elements.from_user_id.value = debtor.user_id;
+    settlementForm.elements.to_user_id.value = creditor.user_id;
+    settlementForm.elements.amount.value = Math.min(-Number(debtor.net), Number(creditor.net)).toFixed(2);
+    settlementForm.elements.currency.value = entry.currency;
+    settlementForm.scrollIntoView({ behavior: "smooth", block: "center" });
+    settlementForm.elements.amount.focus();
   });
   $("#balance-list").addEventListener("click", (event) => {
     const button = event.target.closest("[data-settle-user]");
@@ -1008,6 +1108,7 @@ function bindSplitEvents() {
     const currency = state.balances.find((entry) => entry.currency === button.dataset.settleCurrency);
     const debtor = currency.members.find((member) => member.user_id === button.dataset.settleUser);
     const creditor = [...currency.members].sort((a, b) => Number(b.net) - Number(a.net))[0];
+    setSettlementLedger(null);
     settlementForm.elements.from_user_id.value = debtor.user_id;
     settlementForm.elements.to_user_id.value = creditor.user_id;
     settlementForm.elements.amount.value = Math.min(-Number(debtor.net), Number(creditor.net)).toFixed(2);
@@ -1509,6 +1610,7 @@ async function init() {
   bindEvents();
   bindSplitEvents();
   bindGuestEvents();
+  bindLinkEvents();
   const invitationMatch = location.hash.match(/^#invite\/([A-Za-z0-9_-]+)$/);
   if (invitationMatch) { await showInvitation(invitationMatch[1]); return; }
   try {

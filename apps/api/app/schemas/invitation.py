@@ -64,7 +64,9 @@ class InvitationAcceptedResponse(BaseModel):
 
 class HouseholdMemberResponse(BaseModel):
     user_id: UUID
-    email: str | None
+    email: str | None  # never shown for linked people (another household's)
     display_name: str
     role: str
     joined_at: datetime
+    # For role "linked": the name of the person's own household (X7).
+    linked_household_name: str | None = None

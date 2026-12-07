@@ -9,8 +9,20 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import HouseholdMember, Receipt, ReceiptItem, Settlement, User
+from app.models import (
+    Household,
+    HouseholdMember,
+    Receipt,
+    ReceiptItem,
+    Settlement,
+    User,
+)
 from app.services.money import round_money
+from app.models.household import ACCESS_ROLES
+from app.services.household_link import (
+    ever_linked_household_ids,
+    linked_people_households,
+)
 from app.services.receipt import record_audit_event
 from app.services.split import payer_shares
 
@@ -32,6 +44,7 @@ class MemberBalance:
     user_id: UUID
     display_name: str | None
     is_active: bool
+    household_name: str | None = None  # a linked person's own household (X9)
     paid: Decimal = Decimal("0.00")
     consumed: Decimal = Decimal("0.00")
     settlements_sent: Decimal = Decimal("0.00")
@@ -207,12 +220,15 @@ def household_balances(
         )
     }
     ledgers: dict[str, dict[UUID, MemberBalance]] = {}
+    linked_households = linked_people_households(session, household_id)
 
     def row(currency: str, user_id: UUID) -> MemberBalance:
         ledger = ledgers.setdefault(currency, {})
         if user_id not in ledger:
             name, active = people.get(user_id, (None, False))
-            ledger[user_id] = MemberBalance(user_id, name, active)
+            ledger[user_id] = MemberBalance(
+                user_id, name, active, linked_households.get(user_id)
+            )
         return ledger[user_id]
 
     receipts = session.scalars(
@@ -240,7 +256,8 @@ def household_balances(
     balances = []
     for currency in sorted(ledgers):
         for user_id, (_, active) in people.items():
-            if active:
+            # Linked people appear only once they share something (X9).
+            if active and user_id not in linked_households:
                 row(currency, user_id)
         members = [
             balance
@@ -250,6 +267,125 @@ def household_balances(
         members.sort(key=lambda balance: (balance.display_name or "", balance.user_id))
         balances.append(CurrencyBalance(currency, members))
     return balances
+
+
+@dataclass
+class Counterpart:
+    user_id: UUID
+    display_name: str | None
+    net: Decimal
+
+
+@dataclass
+class LinkedBalance:
+    """Our people in another household's ledger (X10)."""
+
+    household_id: UUID
+    household_name: str
+    currency: str
+    ours: list[MemberBalance]
+    counterparts: list[Counterpart]
+    settlements: list[Settlement]
+
+
+def _own_people(session: Session, household_id: UUID) -> set[UUID]:
+    """People who belong (or belonged) to this household in their own right."""
+    return set(
+        session.scalars(
+            select(HouseholdMember.user_id).where(
+                HouseholdMember.household_id == household_id,
+                HouseholdMember.role.in_(ACCESS_ROLES),
+            )
+        )
+    )
+
+
+def linked_balances(session: Session, *, household_id: UUID) -> list[LinkedBalance]:
+    """What our people owe or are owed in linked households' ledgers (X10).
+
+    Only our people's rows are returned in full. Of the other household we
+    show just the names and nets of its people with the opposite sign: the
+    ones to settle with.
+    """
+    ours = _own_people(session, household_id)
+    result = []
+    for other_id in ever_linked_household_ids(session, household_id):
+        other = session.get(Household, other_id)
+        theirs = _own_people(session, other_id)
+        settlements = [
+            settlement
+            for settlement in list_settlements(session, household_id=other_id)
+            if {settlement.from_user_id, settlement.to_user_id} & ours
+        ]
+        for balance in household_balances(session, household_id=other_id):
+            mine = [
+                member
+                for member in balance.members
+                if member.user_id in ours and member.has_activity
+            ]
+            if not mine:
+                continue
+            total = sum((member.net for member in mine), Decimal(0))
+            counterparts = [
+                Counterpart(member.user_id, member.display_name, member.net)
+                for member in balance.members
+                if member.user_id in theirs
+                and member.user_id not in ours
+                and member.net
+                and (member.net > 0) == (total < 0)
+            ]
+            result.append(
+                LinkedBalance(
+                    household_id=other_id,
+                    household_name=other.name if other else "",
+                    currency=balance.currency,
+                    ours=mine,
+                    counterparts=counterparts,
+                    settlements=[
+                        s for s in settlements if s.currency == balance.currency
+                    ],
+                )
+            )
+    return result
+
+
+def record_settlement(
+    session: Session,
+    *,
+    household_id: UUID,
+    ledger_household_id: UUID | None,
+    actor_user_id: UUID,
+    actor_is_admin: bool,
+    from_user_id: UUID,
+    to_user_id: UUID,
+    amount: Decimal,
+    currency: str,
+    settled_on: date,
+    note: str | None,
+) -> Settlement:
+    """Record a settle-up in our ledger, or in a linked household's (X11).
+
+    In a linked household's ledger one party must be one of our people; the
+    recorder is a party, or an owner/admin of our household.
+    """
+    if ledger_household_id is None or ledger_household_id == household_id:
+        ledger_household_id = household_id
+    elif ledger_household_id not in ever_linked_household_ids(session, household_id):
+        raise SettlementValidationError("That household is not linked to yours")
+    elif not {from_user_id, to_user_id} & _own_people(session, household_id):
+        raise SettlementValidationError("One of the two must be from your household")
+    return create_settlement(
+        session,
+        household_id=ledger_household_id,
+        actor_user_id=actor_user_id,
+        actor_is_admin=actor_is_admin,
+        from_user_id=from_user_id,
+        to_user_id=to_user_id,
+        amount=amount,
+        currency=currency,
+        settled_on=settled_on,
+        note=note,
+    )
 
 
 def _snapshot(settlement: Settlement) -> dict[str, object]:
