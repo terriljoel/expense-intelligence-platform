@@ -55,7 +55,8 @@ class AuthenticatedPrincipal:
     expires_at: datetime
 
 
-def _token_hash(token: str) -> str:
+def hash_token(token: str) -> str:
+    """SHA-256 hex digest stored instead of a session or invitation token."""
     return sha256(token.encode("utf-8")).hexdigest()
 
 
@@ -148,7 +149,7 @@ def create_auth_session(
     auth_session = AuthSession(
         user_id=user.id,
         household_id=membership.household_id,
-        token_hash=_token_hash(token),
+        token_hash=hash_token(token),
         expires_at=expires_at,
     )
     session.add(auth_session)
@@ -170,7 +171,7 @@ def resolve_auth_session(
             & (HouseholdMember.user_id == AuthSession.user_id),
         )
         .where(
-            AuthSession.token_hash == _token_hash(token),
+            AuthSession.token_hash == hash_token(token),
             AuthSession.expires_at > datetime.now(UTC),
             HouseholdMember.is_active.is_(True),
         )
@@ -194,7 +195,7 @@ def resolve_auth_session(
 
 def revoke_auth_session(session: Session, *, token: str) -> None:
     session.execute(
-        delete(AuthSession).where(AuthSession.token_hash == _token_hash(token))
+        delete(AuthSession).where(AuthSession.token_hash == hash_token(token))
     )
 
 
@@ -255,7 +256,7 @@ def switch_auth_session_household(
     auth_session = session.scalar(
         select(AuthSession)
         .where(
-            AuthSession.token_hash == _token_hash(token),
+            AuthSession.token_hash == hash_token(token),
             AuthSession.user_id == user_id,
             AuthSession.expires_at > datetime.now(UTC),
         )

@@ -3,15 +3,12 @@ from __future__ import annotations
 import argparse
 from getpass import getpass
 
-from pwdlib import PasswordHash
 from sqlalchemy import delete, select
 
 from app.db.seed import DEV_AUTH_SUBJECT, DEV_EMAIL
 from app.db.session import SessionLocal
 from app.models import AuthSession, User, UserCredential
-
-
-password_hash = PasswordHash.recommended()
+from app.services.auth import password_hash
 
 
 def _read_password() -> str:

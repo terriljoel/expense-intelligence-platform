@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 import secrets
 from uuid import UUID, uuid4
 
@@ -16,7 +15,7 @@ from app.models import (
     User,
     UserCredential,
 )
-from app.services.auth import password_hash
+from app.services.auth import hash_token, password_hash
 
 
 class InvitationConflictError(Exception):
@@ -25,10 +24,6 @@ class InvitationConflictError(Exception):
 
 class InvitationNotFoundError(Exception):
     """Raised when an invitation is missing, expired, or already accepted."""
-
-
-def _hash_token(token: str) -> str:
-    return sha256(token.encode("utf-8")).hexdigest()
 
 
 def create_invitation(
@@ -68,7 +63,7 @@ def create_invitation(
         household_id=household_id,
         email=normalized_email,
         role=role,
-        token_hash=_hash_token(token),
+        token_hash=hash_token(token),
         invited_by_user_id=invited_by_user_id,
         expires_at=now + timedelta(hours=invitation_hours),
     )
@@ -136,7 +131,7 @@ def preview_invitation(
         select(HouseholdInvitation, Household)
         .join(Household, Household.id == HouseholdInvitation.household_id)
         .where(
-            HouseholdInvitation.token_hash == _hash_token(token),
+            HouseholdInvitation.token_hash == hash_token(token),
             HouseholdInvitation.accepted_at.is_(None),
             HouseholdInvitation.expires_at > datetime.now(UTC),
         )
@@ -156,7 +151,7 @@ def accept_invitation(
     invitation = session.scalar(
         select(HouseholdInvitation)
         .where(
-            HouseholdInvitation.token_hash == _hash_token(token),
+            HouseholdInvitation.token_hash == hash_token(token),
             HouseholdInvitation.accepted_at.is_(None),
             HouseholdInvitation.expires_at > datetime.now(UTC),
         )
@@ -202,7 +197,7 @@ def accept_existing_user_invitation(
     invitation = session.scalar(
         select(HouseholdInvitation)
         .where(
-            HouseholdInvitation.token_hash == _hash_token(token),
+            HouseholdInvitation.token_hash == hash_token(token),
             HouseholdInvitation.accepted_at.is_(None),
             HouseholdInvitation.expires_at > datetime.now(UTC),
         )

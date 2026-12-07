@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -14,7 +14,7 @@ from app.api.dependencies import (
 )
 from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
-from app.models import AuthSession, Household, HouseholdMember, User, UserCredential
+from app.models import Household, HouseholdMember, User
 from app.schemas.household import (
     HouseholdResponse,
     HouseholdUpdate,
@@ -46,14 +46,16 @@ from app.services.household import (
     HouseholdMemberNotFoundError,
     HouseholdPermissionError,
     LastOwnerError,
+    PasswordLoginNotConfiguredError,
     SelfRemovalError,
     deactivate_member,
     get_household,
     leave_household,
+    reset_member_password,
     update_household,
     update_member_role,
 )
-from app.services.auth import SESSION_COOKIE_NAME, password_hash
+from app.services.auth import SESSION_COOKIE_NAME
 
 
 household_router = APIRouter(prefix="/household", tags=["household"])
@@ -186,24 +188,23 @@ def reset_household_member_password(
     principal: CurrentPrincipal = Depends(require_global_admin),
     session: Session = Depends(get_db_session),
 ) -> None:
-    membership = session.get(
-        HouseholdMember,
-        {"household_id": principal.household_id, "user_id": user_id},
-    )
-    if membership is None or not membership.is_active:
+    try:
+        reset_member_password(
+            session,
+            household_id=principal.household_id,
+            user_id=user_id,
+            password=payload.password,
+        )
+    except HouseholdMemberNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Active household member not found",
-        )
-    credential = session.get(UserCredential, user_id)
-    if credential is None:
+        ) from exc
+    except PasswordLoginNotConfiguredError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Password login is not configured for this member",
-        )
-    credential.password_hash = password_hash.hash(payload.password)
-    session.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
-    session.flush()
+        ) from exc
 
 
 @household_router.delete(

@@ -3,7 +3,8 @@ from uuid import UUID
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models import AuthSession, Household, HouseholdMember
+from app.models import AuthSession, Household, HouseholdMember, UserCredential
+from app.services.auth import password_hash
 
 
 class HouseholdMemberNotFoundError(Exception):
@@ -20,6 +21,10 @@ class LastOwnerError(Exception):
 
 class SelfRemovalError(Exception):
     """Raised when an administrator uses removal instead of leave for themself."""
+
+
+class PasswordLoginNotConfiguredError(Exception):
+    """Raised when the target member has no password credential to reset."""
 
 
 def get_household(
@@ -160,4 +165,17 @@ def leave_household(
             AuthSession.user_id == user_id,
         )
     )
+    session.flush()
+
+
+def reset_member_password(
+    session: Session, *, household_id: UUID, user_id: UUID, password: str
+) -> None:
+    """Set an active member's password and revoke all of their sessions."""
+    _active_member_for_update(session, household_id=household_id, user_id=user_id)
+    credential = session.get(UserCredential, user_id)
+    if credential is None:
+        raise PasswordLoginNotConfiguredError
+    credential.password_hash = password_hash.hash(password)
+    session.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
     session.flush()

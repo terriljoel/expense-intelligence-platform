@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from hashlib import sha256
 
 import pytest
 from fastapi.testclient import TestClient
@@ -71,7 +72,7 @@ def test_invited_member_can_join_and_see_shared_household_data(
     token = created.json()["invitation_token"]
     stored = session.get(HouseholdInvitation, created.json()["id"])
     assert stored is not None
-    assert stored.token_hash != token
+    assert stored.token_hash == sha256(token.encode("utf-8")).hexdigest()
 
     preview = client.post("/invitations/preview", json={"token": token})
     accepted = client.post(

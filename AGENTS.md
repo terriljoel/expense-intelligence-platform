@@ -37,7 +37,8 @@
 - Current user and household: `get_current_principal` → `CurrentPrincipal`.
 - Session cookie flags: `session_cookie_secure(request, settings)`. Client scheme: `request_scheme(request)`. Both are in `app/api/dependencies.py`.
 - Text normalization: `app/services/text_normalization.normalize_text`.
-- Token hashing and password hashing: `app/services/auth.py`.
+- Token hashing and password hashing: `hash_token` and the `password_hash` instance in `app/services/auth.py`. Don't create another `PasswordHash` in app code.
+- Member password reset (global admin): `reset_member_password` in `app/services/household.py`.
 - Audit trail: `record_audit_event`, as used in `app/services/receipt.py`.
 - Not-found errors: raise and catch the exception defined in the owning service module (`MerchantNotFoundError` in `merchant`, `ReceiptItemNotFoundError` in `receipt`, `CaptureNotFoundError` in `receipt_capture`). Import it from there; don't define a local copy.
 

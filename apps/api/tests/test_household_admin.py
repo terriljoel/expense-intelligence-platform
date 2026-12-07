@@ -283,6 +283,113 @@ def test_global_admin_can_reset_multi_household_account(
     assert response.status_code == 204
 
 
+def _act_as_global_admin(context: HouseholdAdminContext) -> None:
+    app.dependency_overrides[get_current_principal] = lambda: CurrentPrincipal(
+        user_id=context.seed.user_id,
+        household_id=context.seed.household_id,
+        role="owner",
+        is_global_admin=True,
+    )
+
+
+def _add_session(session: Session, *, household_id: UUID, user_id: UUID) -> AuthSession:
+    auth_session = AuthSession(
+        household_id=household_id,
+        user_id=user_id,
+        token_hash=uuid4().hex * 2,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    session.add(auth_session)
+    session.flush()
+    return auth_session
+
+
+def test_password_reset_rejects_non_member_inactive_member_and_no_credential(
+    household_admin_context: HouseholdAdminContext,
+) -> None:
+    context = household_admin_context
+    _act_as_global_admin(context)
+    inactive, inactive_membership = _add_member(
+        context.session, household_id=context.seed.household_id
+    )
+    inactive_membership.is_active = False
+    context.session.add(
+        UserCredential(user_id=inactive.id, password_hash=password_hash.hash("x" * 12))
+    )
+    without_credential, _ = _add_member(
+        context.session, household_id=context.seed.household_id
+    )
+    context.session.flush()
+    body = {"password": "new-member-password"}
+
+    def reset(user_id: UUID):
+        return context.client.put(f"/household/members/{user_id}/password", json=body)
+
+    member_missing = {"detail": "Active household member not found"}
+    assert reset(uuid4()).status_code == 404
+    assert reset(uuid4()).json() == member_missing
+    assert reset(inactive.id).status_code == 404
+    assert reset(inactive.id).json() == member_missing
+    no_login = reset(without_credential.id)
+    assert no_login.status_code == 404
+    assert no_login.json() == {
+        "detail": "Password login is not configured for this member"
+    }
+
+
+def test_password_reset_requires_global_admin(
+    household_admin_context: HouseholdAdminContext,
+) -> None:
+    context = household_admin_context
+    member, _ = _add_member(context.session, household_id=context.seed.household_id)
+    credential = UserCredential(
+        user_id=member.id, password_hash=password_hash.hash("old-member-password")
+    )
+    context.session.add(credential)
+    context.session.flush()
+
+    response = context.client.put(
+        f"/household/members/{member.id}/password",
+        json={"password": "new-member-password"},
+    )
+    context.session.refresh(credential)
+
+    assert response.status_code == 403
+    assert password_hash.verify("old-member-password", credential.password_hash)
+
+
+def test_password_reset_revokes_only_the_target_users_sessions(
+    household_admin_context: HouseholdAdminContext,
+) -> None:
+    context = household_admin_context
+    _act_as_global_admin(context)
+    member, _ = _add_member(context.session, household_id=context.seed.household_id)
+    context.session.add(
+        UserCredential(
+            user_id=member.id, password_hash=password_hash.hash("old-member-password")
+        )
+    )
+    household_id = context.seed.household_id
+    _add_session(context.session, household_id=household_id, user_id=member.id)
+    admin_session = _add_session(
+        context.session, household_id=household_id, user_id=context.seed.user_id
+    )
+    admin_session_id = admin_session.id
+
+    response = context.client.put(
+        f"/household/members/{member.id}/password",
+        json={"password": "new-member-password"},
+    )
+    context.session.expire_all()
+
+    assert response.status_code == 204
+    assert context.session.get(AuthSession, admin_session_id) is not None
+    remaining = context.session.query(AuthSession).filter(
+        AuthSession.user_id == member.id
+    )
+    assert remaining.count() == 0
+
+
 def test_owner_can_manage_member_methods_and_record_member_payment(
     household_admin_context: HouseholdAdminContext,
 ) -> None:
