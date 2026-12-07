@@ -33,7 +33,7 @@
 - `app/integrations/azure/`: Blob storage and Document Intelligence.
 
 ## Preferred helpers (use these; do not add another)
-- Owner/admin authorization: `require_household_admin` in `app/api/dependencies.py`. Do **not** copy `_payment_scope` (receipts) or `_visible_user_id` (payment_methods).
+- Owner/admin authorization, all in `app/api/dependencies.py`: the `require_household_admin` dependency (403 otherwise), the `is_household_admin(principal)` predicate, and `payment_scope_user_id(principal)` for "owner/admin sees all, a member sees only their own". Don't re-implement the owner check in routes.
 - Current user and household: `get_current_principal` → `CurrentPrincipal`.
 - Session cookie flags: `session_cookie_secure(request, settings)`. Client scheme: `request_scheme(request)`. Both are in `app/api/dependencies.py`.
 - Text normalization: `app/services/text_normalization.normalize_text`.

@@ -10,6 +10,7 @@ from app.api.dependencies import (
     CurrentPrincipal,
     get_current_principal,
     get_receipt_image_storage,
+    payment_scope_user_id,
 )
 from app.db.session import get_db_session
 from app.models import PaymentMethod, Receipt, ReceiptCapture, ReceiptPayment, User
@@ -74,10 +75,6 @@ from app.services.payment_method import get_payment_method
 router = APIRouter(prefix="/receipts", tags=["receipts"])
 
 
-def _payment_scope(principal: CurrentPrincipal) -> UUID | None:
-    return None if principal.role == "owner" or principal.is_global_admin else principal.user_id
-
-
 def _payment_owner(
     session: Session,
     principal: CurrentPrincipal,
@@ -86,7 +83,7 @@ def _payment_owner(
     return get_payment_method(
         session,
         household_id=principal.household_id,
-        user_id=_payment_scope(principal),
+        user_id=payment_scope_user_id(principal),
         payment_method_id=payment_method_id,
         active_only=True,
     ).user_id
@@ -565,7 +562,7 @@ def patch_receipt_payment(
             household_id=principal.household_id,
             receipt_id=receipt_id,
             payment_id=payment_id,
-            user_id=_payment_scope(principal),
+            user_id=payment_scope_user_id(principal),
             actor_user_id=principal.user_id,
             changes=changes,
         )
@@ -613,7 +610,7 @@ def delete_receipt_payment(
             household_id=principal.household_id,
             receipt_id=receipt_id,
             payment_id=payment_id,
-            user_id=_payment_scope(principal),
+            user_id=payment_scope_user_id(principal),
             actor_user_id=principal.user_id,
         )
     except ReceiptNotFoundError as exc:

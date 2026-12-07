@@ -172,7 +172,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 11b. ✅ *Done 2026-12-07 (test written first and seen failing).* Fix F1: compute the dashboard's default period per request, e.g. `year: int | None = None`, resolved inside the handler. Test it with a frozen or injected date.
 
 ### Tier 3: de-duplication (behaviour-neutral)
-12. Use `dependencies.py`'s owner/admin predicate in receipts and payment_methods (X1).
+12. ✅ *Done 2026-12-07: `is_household_admin` and `payment_scope_user_id` in `dependencies.py` replace `_payment_scope` (receipts) and `_visible_user_id` (payment_methods); `require_household_admin` uses the same predicate. Characterization tests were added first: member/owner/global-admin visibility for payment methods and receipt payments (`tests/test_payment_methods.py`, mutation-checked). `isolated_household` gained `add_member()` and `act_as(..., user_id=)`.* Use `dependencies.py`'s owner/admin predicate in receipts and payment_methods (X1).
 13. Remove the duplicate not-found exception classes (X2).
 14. Share the token-hash helper (X3) and the password hasher (X7). Move the admin password reset into a service (P1).
 15. Shared email/currency validators (X5). One money-rounding helper (X6).
