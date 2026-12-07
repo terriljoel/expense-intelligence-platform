@@ -43,7 +43,7 @@ Household members buy things for each other. The app records **who paid** a rece
 | R14 | List and delete settle-ups | WHEN listed THE SYSTEM SHALL return the household's settle-ups, newest first; WHEN deleted by its creator or a household admin THE SYSTEM SHALL remove it (others get 403) | `tests/test_settlements_api.py` (newest_first, deleting_settle_ups) |
 | R15 | Audit trail | WHEN a line or whole-bill split is set or cleared, or a settle-up is created or deleted THE SYSTEM SHALL record an audit event (`record_audit_event`) | splits: `tests/test_splits_api.py` (audit_trail, *_cleared); settle-ups: `tests/test_settlements_api.py` (settle_ups_are_audited) |
 | R16 | Household isolation | WHEN a member of household H reads balances or settle-ups THE SYSTEM SHALL never include data from another household | `tests/test_settlements_api.py` (other_households_settle_ups_are_invisible) |
-| R17 | UI | WHEN reviewing a draft receipt THE SYSTEM SHALL offer a split editor per line and one for the whole bill (equal / percentage / fixed); a Balances view shows the nets and a settle-up form | manual: steps tbd |
+| R17 | UI | WHEN reviewing a draft receipt THE SYSTEM SHALL offer a split editor per line and one for the whole bill (equal / percentage / fixed); a Balances view shows the nets and a settle-up form | manual: see "R17 manual check" below |
 
 ## Non-goals (explicitly out of scope)
 - Simplified-debt / minimum-transfer suggestions (you chose "balances + record settle-ups").
@@ -67,6 +67,15 @@ Household members buy things for each other. The app records **who paid** a rece
 - Audit (R15): settle-up events have no receipt; `audit_events.receipt_id` is nullable with a `settlement_id` (no FK, so the event outlives a deleted settle-up); one of the two is required. Decided 2026-12-07.
 - The household reset also deletes settle-ups; the export includes shares, whole-bill splits and settle-ups.
 - A 0.00 line can't take a fixed split (it has no sign to keep): 422. Equal or percentage gives zero shares (R4).
+
+## R17 manual check (two members, A and B)
+1. Receipts → open a draft with lines 10.00 / 15.00 / 5.00. The Split card shows "Not split".
+2. Apply to "Whole bill", Split by "Fixed amounts", A 12.00, B 18.00. The hint reads "Total €30.00 of €30.00"; Save is disabled while the totals don't match.
+3. Save. The badge shows "Whole bill · Fixed"; the totals read A €12.00, B €18.00; each line shows its shares; the per-line "Split" buttons are gone.
+4. Choose "Percentage": values prefill to 50.00 / 50.00. Untick B: the hint turns red. Remove split: lines go back to "Not split".
+5. Click "Split" on one line, split it equally, save; only that line shows shares.
+6. Add a payment of 30.00 by A, approve. The Split card is read-only.
+7. Balances: A "Is owed", B "Owes", with Paid and share figures. "Settle up" on B prefills the form (B → A, amount). Record it; both show "Settled" and the settle-up is listed; its creator or an owner can delete it.
 
 ## Open questions
 - [x] Q1: Who may record a settle-up? **Answer (2026-12-07): only the payer, the receiver, or a household admin** (R13).

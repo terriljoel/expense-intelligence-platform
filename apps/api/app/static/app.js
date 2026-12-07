@@ -22,6 +22,8 @@ const state = {
   uploadPolicy: null,
   maintenance: null,
   dashboard: null,
+  balances: [],
+  settlements: [],
 };
 
 const canAdministerHousehold = () =>
@@ -152,6 +154,8 @@ function clearHouseholdData() {
   state.reconciliation = null;
   state.events = [];
   state.members = [];
+  state.balances = [];
+  state.settlements = [];
   state.invitations = [];
   state.currentHousehold = null;
   state.capture = null;
@@ -307,6 +311,7 @@ function switchView(name) {
   }
   if (name === "income") renderIncome();
   if (name === "members") loadMembers().catch((error) => notify(error.message, true));
+  if (name === "balances") loadBalances().catch((error) => notify(error.message, true));
   if (name === "dashboard") loadDashboard().catch((error) => notify(error.message, true));
   if (name === "products") window.productIntelligence.load().catch((error) => notify(error.message, true));
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -560,7 +565,7 @@ async function openReceipt(id) {
   try {
     [state.receipt, state.items, state.payments, state.reconciliation, state.events] = await Promise.all([
       api(`/receipts/${id}`), api(`/receipts/${id}/items`), api(`/receipts/${id}/payments`),
-      api(`/receipts/${id}/reconciliation`), api(`/receipts/${id}/audit-events`),
+      api(`/receipts/${id}/reconciliation`), api(`/receipts/${id}/audit-events`), ensureMembers(),
     ]);
     renderReceiptDetail();
     location.hash = `receipt/${id}`;
@@ -610,6 +615,7 @@ function renderReceiptDetail() {
   $("#download-receipt-image").href = receipt.image_url ? `${receipt.image_url}?download=true` : "#";
   renderReconciliation();
   renderItems();
+  renderSplit();
   renderPayments();
   renderAudit();
 }
@@ -630,8 +636,8 @@ function renderReconciliation() {
 function renderItems() {
   $("#item-count").textContent = `${state.items.length} line${state.items.length === 1 ? "" : "s"}`;
   $("#item-list").innerHTML = state.items.length ? state.items.map((item) => `
-    <div class="line-item"><div class="line-copy"><strong>${escapeHtml(item.description)}</strong><small>${titleCase(item.line_type)} · ${money(item.line_total, state.receipt.currency)}</small></div>
-    ${state.receipt.status === "draft" ? `<div class="line-actions"><button class="icon-button" data-edit-item="${item.id}">Edit</button><button class="icon-button delete" data-delete-item="${item.id}">Delete</button></div>` : ""}</div>`).join("") : `<p class="muted">No items added.</p>`;
+    <div class="line-item"><div class="line-copy"><strong>${escapeHtml(item.description)}</strong><small>${titleCase(item.line_type)} · ${money(item.line_total, state.receipt.currency)}</small>${item.shares.length ? `<small class="split-line">${item.split_type === "bill" ? "Whole bill" : titleCase(item.split_type)}: ${sharesText(item.shares)}</small>` : ""}</div>
+    ${state.receipt.status === "draft" ? `<div class="line-actions">${state.receipt.split_type ? "" : `<button class="icon-button" data-split-item="${item.id}">Split</button>`}<button class="icon-button" data-edit-item="${item.id}">Edit</button><button class="icon-button delete" data-delete-item="${item.id}">Delete</button></div>` : ""}</div>`).join("") : `<p class="muted">No items added.</p>`;
 }
 
 function renderPayments() {
@@ -644,6 +650,223 @@ function renderPayments() {
 function renderAudit() {
   $("#audit-list").innerHTML = state.events.length ? [...state.events].reverse().map((event) => `
     <div class="timeline-item"><span class="timeline-dot"></span><div><strong>${titleCase(event.event_type)}</strong><small class="muted">${formatTime(event.created_at)}</small><code>${escapeHtml(JSON.stringify(event.event_data))}</code></div></div>`).join("") : `<p class="muted">No history recorded.</p>`;
+}
+
+// Bill splitting (spec specs/bill-splitting/spec.md, R17)
+
+async function ensureMembers() {
+  if (!state.members.length) state.members = await api("/household/members");
+}
+
+function sharesText(shares, currency = state.receipt.currency) {
+  return shares.map((share) => `${escapeHtml(memberName(share.user_id))} ${money(share.amount, currency)}`).join(" · ");
+}
+
+function splitScopeLabel(item) {
+  return `Line ${item.position} · ${item.description} · ${money(item.line_total, state.receipt.currency)}`;
+}
+
+function currentSplit(scope) {
+  if (scope === "bill") return { type: state.receipt.split_type, shares: state.receipt.bill_split };
+  const item = state.items.find((entry) => entry.id === scope);
+  if (!item || !item.split_type || item.split_type === "bill") return { type: null, shares: [] };
+  return { type: item.split_type, shares: item.shares };
+}
+
+function splitTarget(scope) {
+  const lines = scope === "bill" ? state.items : state.items.filter((item) => item.id === scope);
+  return lines.reduce((sum, item) => sum + Math.round(Number(item.line_total) * 100), 0);
+}
+
+function renderSplit() {
+  const receipt = state.receipt;
+  const editable = receipt.status === "draft";
+  const lineSplits = state.items.filter((item) => item.split_type && item.split_type !== "bill").length;
+  $("#split-badge").textContent = receipt.split_type ? `Whole bill · ${titleCase(receipt.split_type)}` : lineSplits ? `${lineSplits} line${lineSplits === 1 ? "" : "s"} split` : "Not split";
+  $("#split-badge").className = `status${receipt.split_type || lineSplits ? " ok" : ""}`;
+
+  const totals = new Map();
+  let unsplit = 0;
+  state.items.forEach((item) => {
+    if (!item.shares.length) { unsplit += Math.round(Number(item.line_total) * 100); return; }
+    item.shares.forEach((share) => totals.set(share.user_id, (totals.get(share.user_id) || 0) + Math.round(Number(share.amount) * 100)));
+  });
+  const metrics = [...totals].map(([userId, cents]) => [memberName(userId), money(cents / 100, receipt.currency)]);
+  if (metrics.length && unsplit) metrics.push(["Not split (payer's)", money(unsplit / 100, receipt.currency)]);
+  $("#split-totals").innerHTML = metrics.map(([label, value]) => `<div class="metric"><span>${escapeHtml(label)}</span><strong>${value}</strong></div>`).join("");
+  $("#split-totals").hidden = !metrics.length;
+
+  const form = $("#split-form");
+  form.hidden = !editable || !state.items.length;
+  if (form.hidden) return;
+  const scopeSelect = form.elements.scope;
+  const previous = scopeSelect.value || "bill";
+  scopeSelect.innerHTML = `<option value="bill">Whole bill · ${money(splitTarget("bill") / 100, receipt.currency)}</option>` +
+    state.items.map((item) => `<option value="${item.id}"${receipt.split_type ? " disabled" : ""}>${escapeHtml(splitScopeLabel(item))}</option>`).join("");
+  scopeSelect.value = receipt.split_type || !state.items.some((item) => item.id === previous) ? "bill" : previous;
+  fillSplitForm();
+}
+
+function fillSplitForm() {
+  const form = $("#split-form");
+  const scope = form.elements.scope.value;
+  const existing = currentSplit(scope);
+  form.elements.split_type.value = existing.type || "equal";
+  const values = new Map(existing.shares.map((share) => [share.user_id, share.value]));
+  const people = [...state.members.map((member) => member.user_id), ...[...values.keys()].filter((id) => !state.members.some((member) => member.user_id === id))];
+  $("#split-members").innerHTML = people.map((userId) => {
+    const checked = existing.type ? values.has(userId) : true;
+    return `<div class="split-member"><label class="split-check"><input type="checkbox" data-split-user="${userId}"${checked ? " checked" : ""} /> ${escapeHtml(memberName(userId))}</label><input type="number" step="0.01" inputmode="decimal" data-split-value="${userId}" value="${values.get(userId) ?? ""}" aria-label="Value for ${escapeHtml(memberName(userId))}" /></div>`;
+  }).join("");
+  $("#clear-split").hidden = !existing.type;
+  updateSplitHint();
+}
+
+function splitSelection() {
+  return $$("[data-split-user]").filter((box) => box.checked).map((box) => ({ user_id: box.dataset.splitUser, input: $(`[data-split-value="${box.dataset.splitUser}"]`) }));
+}
+
+function prefillSplitValues() {
+  const type = $("#split-form").elements.split_type.value;
+  const chosen = splitSelection();
+  if (type === "equal" || !chosen.length || chosen.some((entry) => entry.input.value !== "")) return;
+  const total = type === "percentage" ? 10000 : splitTarget($("#split-form").elements.scope.value);
+  const base = Math.trunc(total / chosen.length);
+  chosen.forEach((entry, index) => { entry.input.value = ((base + (index < total - base * chosen.length ? 1 : 0)) / 100).toFixed(2); });
+}
+
+function updateSplitHint() {
+  const form = $("#split-form");
+  const type = form.elements.split_type.value;
+  const currency = state.receipt.currency;
+  $$("[data-split-value]").forEach((input) => {
+    const box = $(`[data-split-user="${input.dataset.splitValue}"]`);
+    input.hidden = type === "equal";
+    input.disabled = !box.checked;
+    input.placeholder = type === "percentage" ? "%" : currency;
+  });
+  const chosen = splitSelection();
+  const hint = $("#split-hint");
+  let ok = chosen.length > 0;
+  let text = "Choose at least one person.";
+  if (chosen.length && type === "equal") text = `Shared equally between ${chosen.length} ${chosen.length === 1 ? "person" : "people"}.`;
+  if (chosen.length && type !== "equal") {
+    const sum = chosen.reduce((total, entry) => total + Math.round(Number(entry.input.value || 0) * 100), 0);
+    const target = type === "percentage" ? 10000 : splitTarget(form.elements.scope.value);
+    ok = sum === target;
+    text = type === "percentage"
+      ? `Total ${(sum / 100).toFixed(2)}% of 100%`
+      : `Total ${money(sum / 100, currency)} of ${money(target / 100, currency)}`;
+  }
+  hint.textContent = text;
+  hint.classList.toggle("bad", !ok);
+  form.querySelector("button[type=submit]").disabled = !ok;
+}
+
+function splitPath(scope) {
+  return scope === "bill" ? `/receipts/${state.receipt.id}/split` : `/receipts/${state.receipt.id}/items/${scope}/split`;
+}
+
+async function loadBalances() {
+  const [balances, settlements] = await Promise.all([api("/balances"), api("/settlements"), ensureMembers()]);
+  state.balances = balances;
+  state.settlements = settlements;
+  renderBalances();
+}
+
+function personName(userId) {
+  for (const currency of state.balances) {
+    const member = currency.members.find((entry) => entry.user_id === userId);
+    if (member?.display_name) return member.display_name;
+  }
+  return memberName(userId);
+}
+
+function renderBalances() {
+  $("#balance-list").innerHTML = state.balances.length ? state.balances.map((currency) => `
+    <section class="card"><div class="section-heading"><h2>${escapeHtml(currency.currency)}</h2><span class="muted">Positive means the person is owed money</span></div>
+    ${currency.members.map((member) => {
+      const net = Number(member.net);
+      const status = net > 0 ? `<span class="status ok">Is owed ${money(net, currency.currency)}</span>` : net < 0 ? `<span class="status bad">Owes ${money(-net, currency.currency)}</span>` : `<span class="status">Settled</span>`;
+      const settleUps = Number(member.settlements_sent) || Number(member.settlements_received) ? ` · settle-ups sent ${money(member.settlements_sent, currency.currency)}, received ${money(member.settlements_received, currency.currency)}` : "";
+      return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(member.display_name || "Former member")}${member.user_id === state.user.user_id ? " (you)" : ""}${member.is_active ? "" : " · former member"}</strong><small>Paid ${money(member.paid, currency.currency)} · their share ${money(member.consumed, currency.currency)}${settleUps}</small></div><div class="line-actions">${status}${net < 0 ? `<button class="icon-button" data-settle-user="${member.user_id}" data-settle-currency="${escapeHtml(currency.currency)}">Settle up</button>` : ""}</div></div>`;
+    }).join("")}</section>`).join("") : `<section class="card"><p class="muted">No shared spending yet. Split a receipt and approve it to see who owes whom.</p></section>`;
+
+  const options = state.members.map((member) => `<option value="${member.user_id}">${escapeHtml(member.display_name)}</option>`).join("");
+  $$("[data-settlement-member]").forEach((select) => { const value = select.value; select.innerHTML = options; if (value) select.value = value; });
+  const form = $("#settlement-form");
+  if (!form.elements.from_user_id.value || form.elements.from_user_id.value === form.elements.to_user_id.value) {
+    form.elements.from_user_id.value = state.user.user_id;
+    form.elements.to_user_id.value = state.members.find((member) => member.user_id !== state.user.user_id)?.user_id || "";
+  }
+  if (!form.elements.currency.value) form.elements.currency.value = activeCurrency();
+  if (!form.elements.settled_on.value) form.elements.settled_on.value = today();
+
+  $("#settlement-count").textContent = `${state.settlements.length} recorded`;
+  $("#settlement-list").innerHTML = state.settlements.length ? state.settlements.map((settlement) => {
+    const canDelete = settlement.created_by_user_id === state.user.user_id || canAdministerHousehold();
+    return `<div class="line-item"><div class="line-copy"><strong>${escapeHtml(personName(settlement.from_user_id))} paid ${escapeHtml(personName(settlement.to_user_id))} ${money(settlement.amount, settlement.currency)}</strong><small>${formatDate(settlement.settled_on)}${settlement.note ? ` · ${escapeHtml(settlement.note)}` : ""} · recorded by ${escapeHtml(personName(settlement.created_by_user_id))}</small></div>${canDelete ? `<div class="line-actions"><button class="icon-button delete" data-delete-settlement="${settlement.id}">Delete</button></div>` : ""}</div>`;
+  }).join("") : `<p class="muted">No settle-ups recorded.</p>`;
+}
+
+function bindSplitEvents() {
+  const form = $("#split-form");
+  form.elements.scope.addEventListener("change", fillSplitForm);
+  form.elements.split_type.addEventListener("change", () => { prefillSplitValues(); updateSplitHint(); });
+  $("#split-members").addEventListener("input", updateSplitHint);
+  $("#split-members").addEventListener("change", updateSplitHint);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const scope = form.elements.scope.value;
+    const splitType = form.elements.split_type.value;
+    const shares = splitSelection().map((entry) => (splitType === "equal" ? { user_id: entry.user_id } : { user_id: entry.user_id, value: entry.input.value }));
+    const result = await run(() => api(splitPath(scope), { method: "PUT", body: JSON.stringify({ split_type: splitType, shares }) }), "Split saved").catch(() => null);
+    if (result) await refreshReceipt();
+  });
+  $("#clear-split").addEventListener("click", async () => {
+    const scope = form.elements.scope.value;
+    if (!confirm(scope === "bill" ? "Remove the whole-bill split? Every line goes back to whoever paid." : "Remove this line's split?")) return;
+    const result = await run(() => api(splitPath(scope), { method: "DELETE" }), "Split removed").catch(() => false);
+    if (result !== false) await refreshReceipt();
+  });
+  $("#item-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-split-item]");
+    if (!button) return;
+    form.elements.scope.value = button.dataset.splitItem;
+    fillSplitForm();
+    $("#split-card").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+
+  const settlementForm = $("#settlement-form");
+  settlementForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(settlementForm);
+    const payload = {
+      from_user_id: data.get("from_user_id"), to_user_id: data.get("to_user_id"), amount: data.get("amount"),
+      currency: String(data.get("currency")).toUpperCase(), settled_on: data.get("settled_on"), note: data.get("note") || null,
+    };
+    const result = await run(() => api("/settlements", { method: "POST", body: JSON.stringify(payload) }), "Settle-up recorded").catch(() => null);
+    if (result) { settlementForm.elements.amount.value = ""; settlementForm.elements.note.value = ""; await loadBalances(); }
+  });
+  $("#balance-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-settle-user]");
+    if (!button) return;
+    const currency = state.balances.find((entry) => entry.currency === button.dataset.settleCurrency);
+    const debtor = currency.members.find((member) => member.user_id === button.dataset.settleUser);
+    const creditor = [...currency.members].sort((a, b) => Number(b.net) - Number(a.net))[0];
+    settlementForm.elements.from_user_id.value = debtor.user_id;
+    settlementForm.elements.to_user_id.value = creditor.user_id;
+    settlementForm.elements.amount.value = Math.min(-Number(debtor.net), Number(creditor.net)).toFixed(2);
+    settlementForm.elements.currency.value = currency.currency;
+    settlementForm.scrollIntoView({ behavior: "smooth", block: "center" });
+    settlementForm.elements.amount.focus();
+  });
+  $("#settlement-list").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-delete-settlement]");
+    if (!button || !confirm("Delete this settle-up? Balances will change back.")) return;
+    const result = await run(() => api(`/settlements/${button.dataset.deleteSettlement}`, { method: "DELETE" }), "Settle-up deleted").catch(() => false);
+    if (result !== false) await loadBalances();
+  });
 }
 
 async function refreshReceipt() {
@@ -1107,6 +1330,7 @@ async function loadAuthenticatedData() {
 
 async function init() {
   bindEvents();
+  bindSplitEvents();
   const invitationMatch = location.hash.match(/^#invite\/([A-Za-z0-9_-]+)$/);
   if (invitationMatch) { await showInvitation(invitationMatch[1]); return; }
   try {

@@ -300,3 +300,14 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
   .insight-actions, .insight-work { grid-column: 1 / -1; justify-content: flex-start; }
   .insight-actions button { flex: 1 1 130px; }
 }
+
+/* Bill splitting (R17) */
+.split-members { display: grid; gap: 8px; }
+.split-member { display: grid; grid-template-columns: 1fr 130px; gap: 10px; align-items: center; }
+.split-check { display: flex; gap: 8px; align-items: center; font-weight: 650; }
+.split-check input { width: auto; min-height: 0; }
+.split-hint { margin: 0; font-weight: 650; }
+.split-hint.bad { color: var(--red); }
+.line-copy small.split-line { margin-top: 3px; color: var(--green-dark); }
+.balance-intro { margin: -12px 0 18px; }
+#split-totals:not(:empty) { margin-bottom: 4px; }

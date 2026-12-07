@@ -27,7 +27,7 @@
    - draft-only, active members, audit events.
 4. ~~**Balances + settle-ups:**~~ done. service + routes (R12–R16). Invariant: the nets in each currency sum to 0.00.
    Also add `settlements` to the household data reset (`services/maintenance.py` delete + counts) with a test; shares already go with receipts via the FK cascade.
-5. **UI:** split editor + Balances view in `app/static` (R17, if Q3 = same branch).
+5. ~~**UI:**~~ done (awaiting the user's visual check). split editor + Balances view in `app/static` (R17, if Q3 = same branch).
 6. Tick the spec criteria, open a PR (rebase onto `main` once the refactor PR has merged).
 
 ## How to resume tomorrow
