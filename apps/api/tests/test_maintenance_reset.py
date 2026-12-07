@@ -26,6 +26,7 @@ EMPTY_COUNTS = {
     "receipt_payments": 0,
     "receipt_captures": 0,
     "income_entries": 0,
+    "settlements": 0,
     "audit_events": 0,
 }
 

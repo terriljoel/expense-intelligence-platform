@@ -38,7 +38,8 @@ _AUDIT_TYPES_BEFORE = (
     "'receipt_approved', 'receipt_voided'"
 )
 _AUDIT_TYPES_SPLIT = (
-    "'item_split_set', 'item_split_cleared', 'bill_split_set', 'bill_split_cleared'"
+    "'item_split_set', 'item_split_cleared', 'bill_split_set', 'bill_split_cleared', "
+    "'settlement_created', 'settlement_deleted'"
 )
 
 
@@ -51,6 +52,18 @@ def _set_audit_types(types: str) -> None:
 
 def upgrade() -> None:
     _set_audit_types(f"{_AUDIT_TYPES_BEFORE}, {_AUDIT_TYPES_SPLIT}")
+    # Settle-up events belong to a settlement, not a receipt. No FK: the
+    # event must outlive a deleted settlement.
+    op.alter_column("audit_events", "receipt_id", nullable=True)
+    op.add_column(
+        "audit_events",
+        sa.Column("settlement_id", postgresql.UUID(as_uuid=True)),
+    )
+    op.create_check_constraint(
+        "audit_events_subject_present",
+        "audit_events",
+        "receipt_id IS NOT NULL OR settlement_id IS NOT NULL",
+    )
     op.add_column("receipt_items", sa.Column("split_type", sa.Text()))
     op.create_check_constraint(
         "receipt_items_split_type_valid",
@@ -165,7 +178,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # audit_events is append-only; the trigger allows a flagged purge.
+    op.execute("SET LOCAL app.allow_audit_purge = 'on'")
     op.execute(f"DELETE FROM audit_events WHERE event_type IN ({_AUDIT_TYPES_SPLIT})")
+    op.drop_constraint("audit_events_subject_present", "audit_events", type_="check")
+    op.drop_column("audit_events", "settlement_id")
+    op.alter_column("audit_events", "receipt_id", nullable=False)
     _set_audit_types(_AUDIT_TYPES_BEFORE)
     op.drop_index("settlements_household_settled_on_idx", table_name="settlements")
     op.drop_table("settlements")

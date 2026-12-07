@@ -132,7 +132,8 @@ def record_audit_event(
     *,
     household_id: UUID,
     actor_user_id: UUID,
-    receipt_id: UUID,
+    receipt_id: UUID | None = None,
+    settlement_id: UUID | None = None,
     event_type: str,
     event_data: dict[str, object] | None = None,
 ) -> AuditEvent:
@@ -140,6 +141,7 @@ def record_audit_event(
         household_id=household_id,
         actor_user_id=actor_user_id,
         receipt_id=receipt_id,
+        settlement_id=settlement_id,
         event_type=event_type,
         event_data=event_data or {},
     )

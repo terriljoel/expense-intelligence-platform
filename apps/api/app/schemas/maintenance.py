@@ -7,6 +7,7 @@ class MaintenanceCounts(BaseModel):
     receipt_payments: int
     receipt_captures: int
     income_entries: int
+    settlements: int
     audit_events: int
 
 

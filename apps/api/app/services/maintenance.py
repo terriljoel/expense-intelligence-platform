@@ -21,9 +21,12 @@ from app.models import (
     Merchant,
     PaymentMethod,
     Receipt,
+    ReceiptBillSplit,
     ReceiptCapture,
     ReceiptItem,
+    ReceiptItemShare,
     ReceiptPayment,
+    Settlement,
     User,
 )
 from app.schemas.maintenance import MaintenanceCounts
@@ -62,6 +65,7 @@ def maintenance_counts(
         "receipt_payments": ReceiptPayment,
         "receipt_captures": ReceiptCapture,
         "income_entries": IncomeEntry,
+        "settlements": Settlement,
         "audit_events": AuditEvent,
     }
     values = {
@@ -141,6 +145,9 @@ def build_household_archive(
             "receipt_payments": _rows(session, ReceiptPayment, household_id),
             "receipt_captures": [_row(capture) for capture in captures],
             "income_entries": _rows(session, IncomeEntry, household_id),
+            "receipt_item_shares": _rows(session, ReceiptItemShare, household_id),
+            "receipt_bill_splits": _rows(session, ReceiptBillSplit, household_id),
+            "settlements": _rows(session, Settlement, household_id),
             "audit_events": _rows(session, AuditEvent, household_id),
         },
         "image_export_errors": [],
@@ -195,6 +202,7 @@ def reset_household_data(
     )
     session.execute(delete(Receipt).where(Receipt.household_id == household_id))
     session.execute(delete(IncomeEntry).where(IncomeEntry.household_id == household_id))
+    session.execute(delete(Settlement).where(Settlement.household_id == household_id))
     # Deliberate early commit: make the deletion durable *before* removing image
     # objects, so a failed commit can never leave receipts without their images.
     # After this commit the request session (SessionLocal.begin()) is closed for

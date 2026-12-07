@@ -256,7 +256,8 @@ class AuditEventResponse(BaseModel):
     id: UUID
     sequence_number: int
     actor_user_id: UUID
-    receipt_id: UUID
+    receipt_id: UUID | None
+    settlement_id: UUID | None = None
     event_type: str
     event_data: dict[str, Any]
     created_at: datetime
