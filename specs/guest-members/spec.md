@@ -1,0 +1,55 @@
+# Spec: Guest members (people without a login)
+
+Status: Draft   ·   Owner: project owner   ·   Date: 2026-12-07
+Source: bill-splitting follow-up (`specs/bill-splitting/spec.md`, "Proposed follow-ups"); user request 2026-12-07: "add expense to a third person who is not using the app, for my reference".
+
+## Problem & goal
+Splits, balances and settle-ups only work between household members, and members need an account. People you shop or eat with who don't use the app (a friend, a member of another household) can't be included. Goal: name such a person once, then split with them, record that they paid, and track who owes whom, exactly like a member.
+
+## Decisions (interview, 2026-12-07)
+- A guest can be a **beneficiary** and can also be the **payer** of a receipt ("Sam paid, I owe Sam").
+- **Any member** may add, rename and remove guests; these changes are audited.
+- Turning a guest into a real account (claiming their history) is a **follow-up**, not in this feature.
+- Branch: `feat/guest-members`, stacked on `feat/bill-splitting` (rebase onto `main` after that PR merges).
+
+## Design
+A guest is a `User` with no email and no credential (so login is impossible) and a `household_members` row with the new role **`guest`**. Splits, balances and settle-ups already key on household membership, so they work for guests without changes. People in another household are added as guests of this household; nothing is shared between households.
+
+## Requirements & acceptance criteria
+| ID | Requirement | Acceptance criteria (testable) | Test(s) |
+|----|-------------|--------------------------------|---------|
+| G1 | Add a guest | WHEN an active member posts a display name to `POST /household/guests` THE SYSTEM SHALL create a guest (no email, no credential, role `guest`) in the current household and return it; a blank name or one used by another active person in the household (case-insensitive) is rejected (422 / 409) | tbd |
+| G2 | List guests | WHEN members are listed (`GET /household/members`) THE SYSTEM SHALL include active guests with `role = "guest"` and `email = null` | tbd |
+| G3 | Rename a guest | WHEN a member renames a guest (`PATCH /household/guests/{id}`) THE SYSTEM SHALL update the name (same rules as G1); an id that is not an active guest of this household gives 404 | tbd |
+| G4 | Remove a guest | WHEN a member removes a guest (`DELETE /household/guests/{id}`) THE SYSTEM SHALL deactivate the membership: past splits, payments and balances are kept, settle-ups with them stay possible, and they can no longer be chosen as a beneficiary or payer | tbd |
+| G5 | Guests cannot sign in or gain rights | THE SYSTEM SHALL never authenticate a guest; the member endpoints SHALL reject changing a guest's role or a member's role to `guest`, and invitations never create guests | tbd |
+| G6 | Split with guests | WHEN a split names an active guest THE SYSTEM SHALL accept it like a member (bill-splitting R1–R11 unchanged) | tbd |
+| G7 | Guest pays | WHEN a member adds a payment with `paid_by_guest_id` (and no payment method) to a draft receipt THE SYSTEM SHALL record it as paid by that guest; the guest must be active in this household (else 422). Editing and deleting work as for other payments | tbd |
+| G8 | Guest payments are visible | WHEN payments are listed THE SYSTEM SHALL show guest payments to every member (not only owners), with the guest's name and no payment method | tbd |
+| G9 | Balances and settle-ups | WHEN balances are read THE SYSTEM SHALL include guests like members (paid, share, net); settle-ups with a guest follow bill-splitting R13 (recorded by the other party or an owner) | tbd |
+| G10 | Audit | WHEN a guest is added, renamed or removed THE SYSTEM SHALL record an audit event (`guest_added`, `guest_renamed`, `guest_removed`) with the guest's id and name | tbd |
+| G11 | Household isolation | THE SYSTEM SHALL never accept or show a guest of another household (404 / 422) | tbd |
+| G12 | UI | Members page: a Guests card to add, rename and remove guests. Split editor: guests listed and marked "guest", unticked by default. Payment form: "Paid by" can be a guest (no method). Balances: guests shown with a "guest" label | manual: steps tbd |
+
+## Non-goals (explicitly out of scope)
+- Claiming a guest's history when they later get an account (follow-up).
+- Guests logging in, receiving email, or seeing anything.
+- Sharing splits or balances with another household.
+- Payment methods for guests.
+
+## Constraints
+- Stack as pinned in AGENTS.md; one new Alembic revision (`025_guest_members`): role `guest` allowed; audit events may be household-level for guest events. New tables (if any) go into `tests/test_models.py`.
+- Reuse: `get_current_principal`, `record_audit_event`, `list_members`, the household member services, typed exceptions, `isolated_household` + `add_member()`.
+- Guest logic lives in a service (e.g. `app/services/guest.py`); routes stay thin and sync.
+
+## Edge cases & errors
+- A guest's name may match a former (inactive) person's name; only active names must be unique.
+- Removing a guest who still has a non-zero balance is allowed; the balance stays visible (bill-splitting edge case for former members).
+- Household reset keeps guests (they are people, like members), but deletes their receipts, payments and settle-ups with everything else.
+- The owner count and "last owner" rules ignore guests.
+
+## Open questions
+- [ ] none yet; please review G1–G12 and approve.
+
+## Proposed follow-ups (not in this feature)
+- Claim a guest: an invitation can name a guest, and accepting it turns the guest into the new account with all history.
