@@ -29,6 +29,7 @@ from app.services.payment_method import (
     get_payment_method,
 )
 from app.services.receipt_capture import CaptureNotFoundError
+from app.services.money import round_money
 from app.services.text_normalization import normalize_receipt_item
 
 
@@ -939,8 +940,8 @@ def reconcile_receipt(
         )
     ).one()
 
-    item_total = Decimal(item_total).quantize(Decimal("0.01"))
-    payment_total = Decimal(payment_total).quantize(Decimal("0.01"))
+    item_total = round_money(Decimal(item_total))
+    payment_total = round_money(Decimal(payment_total))
     item_difference = receipt.stated_total - item_total
     payment_difference = receipt.stated_total - payment_total
     is_reconciled = (

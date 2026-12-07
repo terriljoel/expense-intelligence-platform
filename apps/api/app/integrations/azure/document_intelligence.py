@@ -15,6 +15,7 @@ from app.services.ocr import (
     OcrResult,
     ReceiptSuggestions,
 )
+from app.services.money import round_money
 
 
 class AzureReceiptOcrProvider:
@@ -131,7 +132,7 @@ class AzureReceiptOcrProvider:
             code = code if code is not None else getter("currencyCode")
         try:
             parsed_amount = (
-                Decimal(str(amount)).quantize(Decimal("0.01"))
+                round_money(Decimal(str(amount)))
                 if amount is not None
                 else None
             )
@@ -197,7 +198,7 @@ class AzureReceiptOcrProvider:
             unit_price, _ = cls._currency(values.get("Price"))
             line_total, _ = cls._currency(values.get("TotalPrice"))
             if line_total is None and quantity is not None and unit_price is not None:
-                line_total = (quantity * unit_price).quantize(Decimal("0.01"))
+                line_total = round_money(quantity * unit_price)
             if not description or line_total is None:
                 continue
             extracted.append(

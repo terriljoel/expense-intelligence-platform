@@ -37,6 +37,7 @@
 - Current user and household: `get_current_principal` → `CurrentPrincipal`.
 - Session cookie flags: `session_cookie_secure(request, settings)`. Client scheme: `request_scheme(request)`. Both are in `app/api/dependencies.py`.
 - Text normalization: `app/services/text_normalization.normalize_text`.
+- Email and currency-code normalisation in schemas: `app/schemas/validators.py` (`normalize_email`, `normalize_currency_code`), called from `field_validator`s.
 - Token hashing and password hashing: `hash_token` and the `password_hash` instance in `app/services/auth.py`. Don't create another `PasswordHash` in app code.
 - Member password reset (global admin): `reset_member_password` in `app/services/household.py`.
 - Audit trail: `record_audit_event`, as used in `app/services/receipt.py`.
@@ -47,7 +48,7 @@
 - Transactions: one per request (`db/session.py`). Services `flush()`; they never `commit()`. The early commit in `services/maintenance.py` is deliberate: it makes the deletion durable before images are removed. No database work may follow it, and `test_reset_succeeds_through_the_real_request_session` guards that. Don't copy the pattern elsewhere.
 - Routes are sync `def`. Do not add `async def` handlers that call the sync session.
 - Errors: typed service exceptions, not bare `LookupError` (as `recurring` does).
-- Money is `Decimal`, rounded to 0.01. There is no shared helper yet (audit X6).
+- Money is `Decimal`, rounded to 0.01 with `round_money` (`app/services/money.py`; default ROUND_HALF_EVEN). Don't inline `quantize(Decimal("0.01"))`.
 
 ## Dependencies
 - Prefer the stdlib or existing deps. A new dependency must be verified on PyPI, pinned to an exact version, and explained to the user.

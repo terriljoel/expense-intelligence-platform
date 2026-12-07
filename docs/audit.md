@@ -56,6 +56,8 @@ concept-level duplicates below matter more:
 | X6 | Money rounding | `dashboard._money` vs inline `quantize(Decimal("0.01"))` in `receipt.py:948`, `receipt_capture.py:161`, `azure/document_intelligence.py:134,200` | (none yet) |
 | X7 | Password hasher instances | `services/auth.py:23`, `db/set_owner_password.py:14`, admin reset hashing inside `routes/invitations.py:203` | `services/auth.py` |
 | X8 | Building `AuthenticatedUserResponse` | `routes/auth.py:114-122` and `:209-217` | — |
+| X9 | Currency fields that **reject** lowercase (`pattern=r"^[A-Z]{3}$"`) vs household fields that **uppercase** it | `schemas/receipt.py`, `income.py`, `recurring.py` vs `schemas/validators.normalize_currency_code` | Needs a decision: unifying changes API behaviour (found in task 15) |
+| X10 | Household-name `clean_name` validator | `schemas/auth.py` (`HouseholdCreateRequest`) and `schemas/household.py` (`HouseholdUpdate`) | `schemas/validators.py` (found in task 15) |
 
 ## 3. Inconsistent patterns
 
@@ -175,7 +177,7 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 12. ✅ *Done 2026-12-07: `is_household_admin` and `payment_scope_user_id` in `dependencies.py` replace `_payment_scope` (receipts) and `_visible_user_id` (payment_methods); `require_household_admin` uses the same predicate. Characterization tests were added first: member/owner/global-admin visibility for payment methods and receipt payments (`tests/test_payment_methods.py`, mutation-checked). `isolated_household` gained `add_member()` and `act_as(..., user_id=)`.* Use `dependencies.py`'s owner/admin predicate in receipts and payment_methods (X1).
 13. ✅ *Done 2026-12-07: one class per concept, in its owning module: `MerchantNotFoundError` (merchant), `ReceiptItemNotFoundError` (receipt), `CaptureNotFoundError` (receipt_capture; `ReceiptCaptureNotFoundError` removed). Callers and routes import from the owner. Behaviour-neutral: each copy was raised and caught only in its own call chain. HTTP 404 details pinned first by `tests/test_not_found_errors.py` (mutation-checked).* Remove the duplicate not-found exception classes (X2).
 14. ✅ *Done 2026-12-07: `services/auth.hash_token` is the one token hasher (invitation's `_hash_token` removed); `set_owner_password` uses the shared `password_hash`; the admin reset is `household.reset_member_password` (new typed `PasswordLoginNotConfiguredError`; it now locks the membership row like the other member actions). Tests first, mutation-checked: reset 404s/403, only the target's sessions revoked, invitation tokens stored as `sha256(token)`. The other route-level DB access in invitations stays with task 17.* Share the token-hash helper (X3) and the password hasher (X7). Move the admin password reset into a service (P1).
-15. Shared email/currency validators (X5). One money-rounding helper (X6).
+15. ✅ *Done 2026-12-07: `schemas/validators.py` (`normalize_email`, `normalize_currency_code`) backs the four duplicated validators, with identical messages; `services/money.round_money` (ROUND_HALF_EVEN, as before) replaces every inline cent `quantize` and backs `dashboard._money`. Tests first: `tests/test_validators.py`, `tests/test_money.py` (mutation-checked, incl. a half-up rounding mutation). Follow-ups X9, X10 added to section 2.* Shared email/currency validators (X5). One money-rounding helper (X6).
 16. Merchant normalization reuses `text_normalization` (X4).
 17. Move route-level DB access in recurring and invitations into services, and use typed exceptions (P1, P2).
 

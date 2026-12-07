@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.validators import normalize_email
+
 
 class InvitationCreate(BaseModel):
     email: str = Field(min_length=3, max_length=320)
@@ -12,10 +14,7 @@ class InvitationCreate(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:
-        cleaned = value.strip().casefold()
-        if "@" not in cleaned:
-            raise ValueError("Enter a valid email address")
-        return cleaned
+        return normalize_email(value)
 
 
 class InvitationTokenRequest(BaseModel):
