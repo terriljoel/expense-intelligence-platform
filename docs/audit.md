@@ -197,6 +197,8 @@ Each task is one Phase B loop: small, independent, and followed by the full chec
 
 - S5: a global admin **may do anything**, including resetting any household they are in. This is intended and pinned by `test_global_admin_with_member_role_can_reset_current_household` (2026-12-07).
 - Task 9: lock the **account** after **10** failures within **15 min** for **15 min**, counted in the **database**.
+- P5 update (2026-12-07, bill splitting): the audit trail now also covers **settle-ups**. `audit_events.receipt_id` is nullable, with a `settlement_id`; one of the two is required (migration 024).
 
 ### Still open
+- Bill-splitting follow-ups (see `specs/bill-splitting/spec.md`): guest members without a login; people in another household (invite, or guest); simplified debts for 3+ members.
 - Should the async routes (P4) stay async?

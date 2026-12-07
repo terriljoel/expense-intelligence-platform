@@ -1,6 +1,6 @@
 # Spec: Bill splitting (line-item splits, balances, settle-ups)
 
-Status: Approved (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
+Status: Implemented (2026-12-07; approved the same day)   ·   Owner: project owner   ·   Date: 2026-12-07
 Source: project proposal: "ExpenseAllocation: payer, beneficiary and split; allocations sum exactly to expense amount", "Fixed and percentage splits reconcile without rounding error", "settlement".
 
 ## Problem & goal
@@ -45,6 +45,10 @@ Household members buy things for each other. The app records **who paid** a rece
 | R16 | Household isolation | WHEN a member of household H reads balances or settle-ups THE SYSTEM SHALL never include data from another household | `tests/test_settlements_api.py` (other_households_settle_ups_are_invisible) |
 | R17 | UI | WHEN reviewing a draft receipt THE SYSTEM SHALL offer a split editor per line and one for the whole bill (equal / percentage / fixed); a Balances view shows the nets and a settle-up form | manual: see "R17 manual check" below |
 
+## Acceptance (2026-12-07)
+- [x] R1–R16: automated tests listed in the table pass (`bash scripts/test-local.sh`, 280 tests).
+- [x] R17: manual check done by the user on a demo database (2026-12-07); the API flow behind it was also run end to end with real login sessions.
+
 ## Non-goals (explicitly out of scope)
 - Simplified-debt / minimum-transfer suggestions (you chose "balances + record settle-ups").
 - Splitting income, recurring templates, or a default split per household or merchant.
@@ -85,3 +89,5 @@ Household members buy things for each other. The app records **who paid** a rece
 ## Proposed follow-ups (not in this feature)
 - Simplified debts for 3+ members; a default split per household or merchant; splits on recurring templates.
 - A dashboard figure for "my consumption" (what was spent *for* me rather than *by* me).
+- **Guest members** (asked 2026-12-07): a named person without a login, added by an owner, who can be a beneficiary and settle up. Stored as a member so splits, balances and settle-ups work unchanged; an invitation could later claim the guest record.
+- People in **another household**: not via a split (that would break household isolation, R16). Today: invite them into this household (accounts can belong to several), or use a guest member. A ledger shared between two households would be a separate, larger feature.
