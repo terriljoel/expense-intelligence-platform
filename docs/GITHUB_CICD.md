@@ -42,7 +42,19 @@ variables**. They are not build arguments and must never be committed.
    terminal output, screenshot, or commit.
 2. Add all variables and secrets above.
 3. Open **Actions → Test and deploy → Run workflow** to test the configuration.
-4. Later deployments happen automatically when a commit reaches `main`.
+4. Merging into `main` runs the tests but does **not** deploy. To release,
+   push a version tag from `main`, which tests, migrates Neon and deploys:
+
+   ```bash
+   git checkout main && git pull
+   git tag v1.4.0 && git push origin v1.4.0
+   ```
+
+   Or open **Actions → Test and deploy → Run workflow** on `main` to deploy
+   the current `main` without a tag (the image is tagged `sha-<commit>`).
+   For an extra safeguard, add yourself as a required reviewer under
+   **Settings → Environments → production**; every deploy then waits for
+   your approval.
 
 The Neon migration step runs `alembic upgrade head`. It changes the schema only;
 it does not seed users, purge data, or deploy a PostgreSQL server.
