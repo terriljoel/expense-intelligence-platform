@@ -9,6 +9,7 @@ import pytest
 from app.services.split import (
     ShareInput,
     SplitValidationError,
+    compute_bill_shares,
     compute_shares,
     payer_shares,
 )
@@ -247,3 +248,126 @@ def test_shares_always_sum_to_the_line_total() -> None:
 
         payments = [(u, Decimal(rng.randint(1, 10_000)) / 100) for u in members]
         assert sum(payer_shares(total, payments).values()) == total
+
+
+# R7: whole-bill split
+
+
+L1, L2, L3 = UUID(int=101), UUID(int=102), UUID(int=103)
+
+
+def bill(
+    split_type: str, lines: dict[UUID, str], *inputs: ShareInput
+) -> dict[UUID, dict[UUID, str]]:
+    result = compute_bill_shares(
+        split_type, {line: d(total) for line, total in lines.items()}, inputs
+    )
+    return {
+        line: {user: str(amount) for user, amount in line_shares.items()}
+        for line, line_shares in result.items()
+    }
+
+
+def test_whole_bill_fixed_amounts_against_the_bill_total() -> None:
+    # A EUR 30 receipt: A owes 12, B owes 18.
+    assert bill(
+        "fixed",
+        {L1: "10.00", L2: "15.00", L3: "5.00"},
+        ShareInput(A, d("12.00")),
+        ShareInput(B, d("18.00")),
+    ) == {
+        L1: {A: "4.00", B: "6.00"},
+        L2: {A: "6.00", B: "9.00"},
+        L3: {A: "2.00", B: "3.00"},
+    }
+
+
+def test_whole_bill_totals_are_exact_where_per_line_rounding_is_not() -> None:
+    # Per line, every 0.01 would go to A; across the bill A gets 0.02, B 0.01.
+    result = bill(
+        "equal", {L1: "0.01", L2: "0.01", L3: "0.01"}, ShareInput(A), ShareInput(B)
+    )
+    assert [result[line] for line in (L1, L2, L3)] == [
+        {A: "0.01", B: "0.00"},
+        {A: "0.01", B: "0.00"},
+        {A: "0.00", B: "0.01"},
+    ]
+
+
+def test_whole_bill_percentage_with_a_discount_line() -> None:
+    assert bill(
+        "percentage",
+        {L1: "20.00", L2: "-2.00"},
+        ShareInput(A, d("50")),
+        ShareInput(B, d("50")),
+    ) == {L1: {A: "10.00", B: "10.00"}, L2: {A: "-1.00", B: "-1.00"}}
+
+
+@pytest.mark.parametrize(
+    ("lines", "values"),
+    [
+        ({L1: "10.00", L2: "5.00"}, ("10.00", "4.99")),  # does not sum to 15.00
+        ({L1: "10.00", L2: "-10.00"}, ("1.00", "-1.00")),  # a 0.00 bill
+        ({L1: "10.00"}, ("10.00", "0.00")),  # zero amount
+        ({L1: "10.005"}, ("5.00", "5.00")),  # line not in cents
+    ],
+)
+def test_invalid_whole_bill_fixed_splits_are_rejected(
+    lines: dict[UUID, str], values: tuple[str, str]
+) -> None:
+    with pytest.raises(SplitValidationError):
+        compute_bill_shares(
+            "fixed",
+            {line: d(total) for line, total in lines.items()},
+            [ShareInput(user, d(value)) for user, value in zip((A, B), values)],
+        )
+
+
+def test_whole_bill_needs_lines() -> None:
+    with pytest.raises(SplitValidationError):
+        compute_bill_shares("equal", {}, [ShareInput(A)])
+
+
+def test_whole_bill_shares_reconcile_both_ways() -> None:
+    rng = random.Random(7122026)
+    users = [UUID(int=n) for n in range(1, 6)]
+    for _ in range(300):
+        lines = {
+            UUID(int=1000 + n): Decimal(rng.randint(-3_000, 20_000)) / 100
+            for n in range(rng.randint(1, 12))
+        }
+        bill_total = sum(lines.values(), Decimal(0))
+        members = rng.sample(users, rng.randint(1, len(users)))
+        split_type = rng.choice(["equal", "percentage", "fixed"])
+        if split_type == "equal":
+            inputs = [ShareInput(u) for u in members]
+        elif split_type == "percentage":
+            cuts = sorted(rng.sample(range(1, 10_000), len(members) - 1))
+            bounds = [0, *cuts, 10_000]
+            inputs = [
+                ShareInput(u, Decimal(high - low) / 100)
+                for u, low, high in zip(members, bounds, bounds[1:])
+            ]
+        else:
+            if bill_total == 0 or abs(bill_total) * 100 < len(members):
+                continue
+            targets = compute_shares(
+                "equal", bill_total, [ShareInput(u) for u in members]
+            )
+            inputs = [ShareInput(u, targets[u]) for u in members]
+
+        result = compute_bill_shares(split_type, lines, inputs)
+        expected_totals = compute_shares(split_type, bill_total, inputs)
+        weights = {
+            s.user_id: Decimal(1) if s.value is None else abs(s.value) for s in inputs
+        }
+        weight_sum = sum(weights.values())
+
+        for line, total in lines.items():
+            assert sum(result[line].values()) == total
+            for user, amount in result[line].items():
+                exact = total * weights[user] / weight_sum
+                assert abs(amount - exact) < Decimal("0.01")
+                assert amount * total >= 0  # never the opposite sign
+        for user in members:
+            assert sum(result[line][user] for line in lines) == expected_totals[user]

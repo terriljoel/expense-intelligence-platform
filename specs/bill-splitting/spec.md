@@ -8,7 +8,8 @@ Household members buy things for each other. The app records **who paid** a rece
 
 ## Decisions (interview, 2026-12-07)
 - Split level: **per line item**. Split types: **equal, percentage, fixed**.
-- Unsplit line: **personal to the payer(s)**. Discounts and fees: **split like any line**, with "apply to all".
+- Unsplit line: **personal to the payer(s)**. Discounts and fees: **split like any line**.
+- Two scopes, each with equal, percentage or fixed: **one line**, or the **whole bill** (amounts against the bill total; revised 2026-12-07, replaces the first Q2 answer).
 - Balances count **approved receipts only**. Settlement: **balances + recorded settle-ups** (no debt simplification).
 - Editing: **any member, while the receipt is a draft**; locked after approval.
 - Branch: `feat/bill-splitting`, stacked on `refactor/owner-scope-predicate` (rebase onto main after that PR merges).
@@ -31,17 +32,18 @@ Household members buy things for each other. The app records **who paid** a rece
 | R4 | Negative and zero lines | WHEN the line is a discount (negative) THE SYSTEM SHALL apply R1–R3 with the sign kept (shares ≤ 0); WHEN `line_total` = 0 THE SYSTEM SHALL accept equal/percentage and store zero shares | `tests/test_split_math.py` (discount, zero_line, invalid_fixed) |
 | R5 | Unsplit = personal to payer | WHEN a line has no split THE SYSTEM SHALL assign it to the receipt's payers in proportion to their payment amounts (largest remainder, ties ascending `user_id`); with one payer, all of it goes to that payer. Existing receipts therefore create no debts | `tests/test_split_math.py` (payer*); service wiring: step 4 |
 | R6 | Remove a split | WHEN a member clears a line's split on a draft THE SYSTEM SHALL delete its shares, and the line falls back to R5 | tbd |
-| R7 | Apply to all lines | WHEN a member applies one split (equal, percentage or fixed) to a whole draft receipt THE SYSTEM SHALL set it on every line, atomically; for fixed amounts, every line must satisfy R3 on its own, else 422 and no line changes (Q2) | tbd |
+| R7 | Whole-bill split | WHEN a member sets an equal, percentage or fixed split on a whole draft receipt THE SYSTEM SHALL store it on the receipt and derive every line's shares (line split type `bill`), atomically, replacing any per-line splits. The bill total is the sum of the line totals; fixed amounts must each have its sign and sum to it exactly (else 422; a 0.00 bill or a receipt without lines cannot take fixed). Each member's shares across lines sum exactly to their whole-bill share (equal/percentage: largest remainder of the bill total, ties ascending `user_id`); each line's shares sum exactly to its `line_total`, and each share is within 0.01 of its exact proportion | `tests/test_split_math.py` (whole_bill*); service wiring: step 3 |
+| R7a | One scope at a time | WHEN a whole-bill split is set THE SYSTEM SHALL reject setting or clearing a single line's split with 409 "Clear the whole-bill split first"; WHEN the whole-bill split is cleared THE SYSTEM SHALL remove all derived shares (every line falls back to R5) | tbd |
 | R8 | Draft-only editing | WHEN the receipt is not a draft THE SYSTEM SHALL reject split changes with 409 "Only draft receipts can be edited" (same as items) | tbd |
 | R9 | Valid beneficiaries | WHEN a beneficiary is not an **active member** of the receipt's household, or appears twice THE SYSTEM SHALL reject with 422; no cross-household access (404 for another household's receipt or line) | tbd |
-| R10 | Line amount changes | WHEN a split line's `line_total` changes THE SYSTEM SHALL recompute equal/percentage shares, and **clear** a fixed split (the line falls back to R5) | tbd |
-| R11 | Line responses show the split | WHEN receipt items are read THE SYSTEM SHALL include each line's split type, inputs and computed shares (empty if unsplit) | tbd |
+| R10 | Line changes | WHEN a split line's `line_total` changes THE SYSTEM SHALL recompute equal/percentage shares, and **clear** a fixed line split (the line falls back to R5). WHEN a line of a receipt with a whole-bill split is added, changed or deleted THE SYSTEM SHALL re-derive all lines' shares; a fixed whole-bill split whose amounts no longer sum to the new bill total is **cleared** (audit event) | tbd |
+| R11 | Responses show the split | WHEN receipt items are read THE SYSTEM SHALL include each line's split type, inputs and computed shares (empty if unsplit); WHEN a receipt is read THE SYSTEM SHALL include its whole-bill split type and inputs (null if none) | tbd |
 | R12 | Balances | WHEN `GET /balances` is called THE SYSTEM SHALL return each member's net balance per currency, counting only **approved** receipts (not drafts, not voided) plus settle-ups; the nets in each currency sum to exactly 0.00 | tbd |
 | R13 | Record a settle-up | WHEN a member records "A paid B amount X in currency C" (A ≠ B, both household members, X > 0) THE SYSTEM SHALL store it and include it in R12; only A, B or a household admin may record it, others get 403 (Q1) | tbd |
 | R14 | List and delete settle-ups | WHEN listed THE SYSTEM SHALL return the household's settle-ups, newest first; WHEN deleted by its creator or a household admin THE SYSTEM SHALL remove it (others get 403) | tbd |
-| R15 | Audit trail | WHEN a split is set, cleared or applied to all, or a settle-up is created or deleted THE SYSTEM SHALL record an audit event (`record_audit_event`) | tbd |
+| R15 | Audit trail | WHEN a line or whole-bill split is set or cleared, or a settle-up is created or deleted THE SYSTEM SHALL record an audit event (`record_audit_event`) | tbd |
 | R16 | Household isolation | WHEN a member of household H reads balances or settle-ups THE SYSTEM SHALL never include data from another household | tbd |
-| R17 | UI | WHEN reviewing a draft receipt THE SYSTEM SHALL offer a split editor per line plus "apply to all"; a Balances view shows the nets and a settle-up form | manual: steps tbd |
+| R17 | UI | WHEN reviewing a draft receipt THE SYSTEM SHALL offer a split editor per line and one for the whole bill (equal / percentage / fixed); a Balances view shows the nets and a settle-up form | manual: steps tbd |
 
 ## Non-goals (explicitly out of scope)
 - Simplified-debt / minimum-transfer suggestions (you chose "balances + record settle-ups").
@@ -65,7 +67,7 @@ Household members buy things for each other. The app records **who paid** a rece
 
 ## Open questions
 - [x] Q1: Who may record a settle-up? **Answer (2026-12-07): only the payer, the receiver, or a household admin** (R13).
-- [x] Q2: Should "apply to all" accept fixed amounts? **Answer (2026-12-07): yes; it is rejected with 422, changing nothing, unless the amounts fit every line** (R7).
+- [x] Q2: Should a whole-bill split accept fixed amounts? **Answer (2026-12-07, revised the same day): yes, as amounts against the bill total, spread over the lines exactly to the cent** (R7). The first answer (same amounts on every line) is withdrawn.
 - [x] Q3: UI in the same branch? **Answer (2026-12-07): same branch, separate commits** (R17).
 
 ## Proposed follow-ups (not in this feature)

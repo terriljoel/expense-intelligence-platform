@@ -6,7 +6,8 @@
   https://github.com/terriljoel/expense-intelligence-platform/compare/main...refactor/owner-scope-predicate?expand=1
   The PR description was drafted in the session scratchpad, which may be gone; ask Claude to regenerate it. Merging to `main` deploys to production.
 - **Phase:** B (build). Spec **Approved** 2026-12-07 (Q1: settle-ups by a party or an admin; Q2: apply-to-all accepts fixed, 422 unless it fits every line; Q3: UI in this branch).
-- **Done:** step 1 (model + migration `024_bill_splitting`, `tests/test_split_models.py`); step 2 (pure maths `compute_shares`/`payer_shares` in `app/services/split.py`, `tests/test_split_math.py`).
+- **Done:** step 1 (model + migration `024_bill_splitting`, `tests/test_split_models.py`); step 2 (pure maths `compute_shares`/`payer_shares`/`compute_bill_shares` in `app/services/split.py`, `tests/test_split_math.py`).
+- **Revised 2026-12-07:** whole-bill split = equal/percentage/fixed against the bill total (spec R7, R7a, R10, R11). Schema: `receipts.split_type`, `receipt_bill_splits`, line split type `bill` (migration 024 amended; it was never pushed).
 
 ## Next steps (after approval), one Phase B loop each, test-first, `bash scripts/test-local.sh` before each commit
 1. ~~**Model + migration:**~~ done. Alembic `024_bill_splitting`, with:
@@ -20,7 +21,7 @@
    - fixed-amount validation and negative lines;
    - payers pro rata (R1–R5).
 3. **Service `app/services/split.py` + routes:**
-   - set, clear and apply-to-all (R6–R11);
+   - line split set/clear; whole-bill split set/clear with derived line shares; one scope at a time (409); re-derive on line add/change/delete (R6–R11);
    - draft-only, active members, audit events.
 4. **Balances + settle-ups:** service + routes (R12–R16). Invariant: the nets in each currency sum to 0.00.
    Also add `settlements` to the household data reset (`services/maintenance.py` delete + counts) with a test; shares already go with receipts via the FK cascade.

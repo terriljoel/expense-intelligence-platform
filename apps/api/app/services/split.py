@@ -1,8 +1,8 @@
 """Bill splitting (spec: specs/bill-splitting/spec.md).
 
-The split maths here are pure functions. Every amount they return is
-produced by ``_allocate`` or checked to be whole cents, so shares always sum
-exactly to the line total and rounding happens in one place.
+The split maths here are pure functions. They work in whole cents and turn
+cents back into money only in ``_from_cents``, so shares always sum exactly
+and rounding happens in one place.
 """
 
 from collections import defaultdict
@@ -59,6 +59,60 @@ def compute_shares(
     return {user_id: round_money(values[user_id]) for user_id in sorted(values)}
 
 
+def compute_bill_shares(
+    split_type: str,
+    line_totals: Mapping[UUID, Decimal],
+    inputs: Sequence[ShareInput],
+) -> dict[UUID, dict[UUID, Decimal]]:
+    """Spread a whole-bill split over the lines: ``{line_id: {user_id: share}}``.
+
+    Each member's shares across the lines sum exactly to their share of the
+    bill total (``compute_shares`` on the bill total, so fixed amounts must
+    sum to it), each line's shares sum exactly to its total, and every share
+    is within 0.01 of its exact proportion (spec R7).
+    """
+    if not line_totals:
+        raise SplitValidationError("The receipt has no lines to split")
+    if not all(_is_cents(total) for total in line_totals.values()):
+        raise SplitValidationError("Line totals must be in whole cents")
+    bill_total = sum(line_totals.values(), Decimal(0))
+    targets = compute_shares(split_type, bill_total, inputs)
+    # Equal weighs everyone 1; percentage and fixed weigh by the entered
+    # value (compute_shares has checked that each one is present).
+    weights = {
+        share.user_id: Fraction(abs(share.value or Decimal(0)))
+        if split_type != "equal"
+        else Fraction(1)
+        for share in inputs
+    }
+    users = sorted(weights)
+    weight_sum = sum(weights.values(), Fraction(0))
+
+    # Start every share at the floor of its exact proportion, then hand out
+    # each line's leftover cents to the members furthest below their bill
+    # target (Ryser's greedy; ties: larger remainder, then lower user_id).
+    missing = {user_id: _to_cents(targets[user_id]) for user_id in users}
+    rows: dict[UUID, tuple[dict[UUID, Fraction], dict[UUID, int]]] = {}
+    for line_id, total in line_totals.items():
+        exact = {u: _to_cents(total) * weights[u] / weight_sum for u in users}
+        floors = {u: floor(value) for u, value in exact.items()}
+        for user_id in users:
+            missing[user_id] -= floors[user_id]
+        rows[line_id] = (exact, floors)
+    for line_id, (exact, allocated) in rows.items():
+        leftover = _to_cents(line_totals[line_id]) - sum(allocated.values())
+        ranked = sorted(users, key=lambda u: (-missing[u], allocated[u] - exact[u], u))
+        for user_id in ranked[:leftover]:
+            allocated[user_id] += 1
+            missing[user_id] -= 1
+    if any(missing.values()):  # impossible if the maths above is right
+        raise RuntimeError("Whole-bill split did not reconcile")
+    return {
+        line_id: {u: _from_cents(allocated[u]) for u in users}
+        for line_id, (_, allocated) in rows.items()
+    }
+
+
 def payer_shares(
     line_total: Decimal, payments: Iterable[tuple[UUID, Decimal]]
 ) -> dict[UUID, Decimal]:
@@ -77,7 +131,7 @@ def payer_shares(
 
 def _allocate(total: Decimal, weights: Mapping[UUID, Fraction]) -> dict[UUID, Decimal]:
     """Largest-remainder allocation of ``total`` in cents, by positive weights."""
-    cents = int(total * 100)
+    cents = _to_cents(total)
     sign = -1 if cents < 0 else 1
     magnitude = abs(cents)
     weight_sum = sum(weights.values(), Fraction(0))
@@ -88,9 +142,16 @@ def _allocate(total: Decimal, weights: Mapping[UUID, Fraction]) -> dict[UUID, De
     for user_id in by_remainder[:leftover]:
         allocated[user_id] += 1
     return {
-        user_id: round_money(Decimal(sign * allocated[user_id]) / 100)
-        for user_id in sorted(weights)
+        user_id: _from_cents(sign * allocated[user_id]) for user_id in sorted(weights)
     }
+
+
+def _to_cents(value: Decimal) -> int:
+    return int(value * 100)
+
+
+def _from_cents(cents: int) -> Decimal:
+    return round_money(Decimal(cents) / 100)
 
 
 def _is_cents(value: Decimal) -> bool:

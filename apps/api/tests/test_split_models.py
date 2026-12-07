@@ -9,7 +9,14 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Receipt, ReceiptItem, ReceiptItemShare, Settlement, User
+from app.models import (
+    Receipt,
+    ReceiptBillSplit,
+    ReceiptItem,
+    ReceiptItemShare,
+    Settlement,
+    User,
+)
 from tests.households import IsolatedHousehold
 
 
@@ -118,6 +125,57 @@ def test_split_type_is_constrained(isolated_household: IsolatedHousehold) -> Non
     )
     savepoint = session.begin_nested()
     item.split_type = "halves"
+    with pytest.raises(IntegrityError):
+        session.flush()
+    savepoint.rollback()
+
+
+def test_bill_split_rows_go_with_their_receipt(
+    isolated_household: IsolatedHousehold,
+) -> None:
+    session = isolated_household.session
+    item = _receipt_with_item(
+        session, isolated_household.household_id, isolated_household.user_id
+    )
+    receipt = session.get(Receipt, item.receipt_id)
+    assert receipt is not None
+    receipt.split_type = "fixed"
+    item.split_type = "bill"
+    session.add(
+        ReceiptBillSplit(
+            household_id=receipt.household_id,
+            receipt_id=receipt.id,
+            user_id=isolated_household.user_id,
+            input_value=Decimal("3.00"),
+        )
+    )
+    session.flush()
+    _assert_rejected(
+        session,
+        ReceiptBillSplit(
+            household_id=receipt.household_id,
+            receipt_id=receipt.id,
+            user_id=isolated_household.user_id,
+        ),
+    )
+
+    session.execute(delete(Receipt).where(Receipt.id == receipt.id))
+    session.expunge_all()
+
+    assert session.scalars(select(ReceiptBillSplit)).all() == []
+
+
+def test_receipt_split_type_is_constrained(
+    isolated_household: IsolatedHousehold,
+) -> None:
+    session = isolated_household.session
+    item = _receipt_with_item(
+        session, isolated_household.household_id, isolated_household.user_id
+    )
+    receipt = session.get(Receipt, item.receipt_id)
+    assert receipt is not None
+    savepoint = session.begin_nested()
+    receipt.split_type = "bill"
     with pytest.raises(IntegrityError):
         session.flush()
     savepoint.rollback()

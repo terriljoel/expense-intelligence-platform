@@ -27,7 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
-    from app.models.receipt import ReceiptItem
+    from app.models.receipt import Receipt, ReceiptItem
 
 
 class ReceiptItemShare(Base):
@@ -68,6 +68,44 @@ class ReceiptItemShare(Base):
     )
 
     item: Mapped[ReceiptItem] = relationship(back_populates="shares")
+
+
+class ReceiptBillSplit(Base):
+    """One beneficiary of a whole-bill split and what was entered for them."""
+
+    __tablename__ = "receipt_bill_splits"
+    __table_args__ = (
+        UniqueConstraint(
+            "receipt_id", "user_id", name="receipt_bill_splits_user_unique"
+        ),
+        ForeignKeyConstraint(
+            ["receipt_id", "household_id"],
+            ["receipts.id", "receipts.household_id"],
+            name="receipt_bill_splits_receipt_scope_fk",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["household_id", "user_id"],
+            ["household_members.household_id", "household_members.user_id"],
+            name="receipt_bill_splits_member_fk",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("gen_random_uuid()"),
+    )
+    household_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    receipt_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    # A percentage or a fixed amount against the bill total; NULL for equal.
+    input_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    receipt: Mapped[Receipt] = relationship(back_populates="bill_split")
 
 
 class Settlement(Base):

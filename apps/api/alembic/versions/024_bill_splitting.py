@@ -1,4 +1,4 @@
-"""Bill splitting: line split type, per-member shares and settle-ups."""
+"""Bill splitting: line and whole-bill splits, per-member shares, settle-ups."""
 
 from collections.abc import Sequence
 
@@ -36,7 +36,36 @@ def upgrade() -> None:
     op.create_check_constraint(
         "receipt_items_split_type_valid",
         "receipt_items",
+        "split_type IS NULL OR split_type IN ('equal', 'percentage', 'fixed', 'bill')",
+    )
+    op.add_column("receipts", sa.Column("split_type", sa.Text()))
+    op.create_check_constraint(
+        "receipts_split_type_valid",
+        "receipts",
         "split_type IS NULL OR split_type IN ('equal', 'percentage', 'fixed')",
+    )
+    op.create_table(
+        "receipt_bill_splits",
+        _uuid_pk(),
+        sa.Column("household_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("receipt_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("user_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("input_value", sa.Numeric(14, 2)),
+        _created_at(),
+        sa.UniqueConstraint(
+            "receipt_id", "user_id", name="receipt_bill_splits_user_unique"
+        ),
+        sa.ForeignKeyConstraint(
+            ["receipt_id", "household_id"],
+            ["receipts.id", "receipts.household_id"],
+            name="receipt_bill_splits_receipt_scope_fk",
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["household_id", "user_id"],
+            ["household_members.household_id", "household_members.user_id"],
+            name="receipt_bill_splits_member_fk",
+        ),
     )
 
     op.create_table(
@@ -123,5 +152,8 @@ def downgrade() -> None:
         "receipt_item_shares_household_user_idx", table_name="receipt_item_shares"
     )
     op.drop_table("receipt_item_shares")
+    op.drop_table("receipt_bill_splits")
+    op.drop_constraint("receipts_split_type_valid", "receipts", type_="check")
+    op.drop_column("receipts", "split_type")
     op.drop_constraint("receipt_items_split_type_valid", "receipt_items", type_="check")
     op.drop_column("receipt_items", "split_type")
