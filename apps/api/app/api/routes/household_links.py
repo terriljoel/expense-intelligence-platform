@@ -12,7 +12,11 @@ from app.api.dependencies import (
     require_household_admin,
 )
 from app.db.session import get_db_session
-from app.schemas.household_link import HouseholdLinkRequest, HouseholdLinkResponse
+from app.schemas.household_link import (
+    HouseholdLinkRequest,
+    HouseholdLinkResponse,
+    SharedReceiptResponse,
+)
 from app.services.household_link import (
     HouseholdLinkConflictError,
     HouseholdLinkForbiddenError,
@@ -25,8 +29,10 @@ from app.services.household_link import (
     request_link,
     unlink,
 )
+from app.services.shared_receipt import shared_receipts
 
 router = APIRouter(prefix="/household-links", tags=["household links"])
+shared_router = APIRouter(tags=["household links"])
 
 _NOT_FOUND = HTTPException(
     status_code=status.HTTP_404_NOT_FOUND, detail="Link not found"
@@ -155,3 +161,15 @@ def post_unlink(
     except HouseholdLinkNotFoundError as exc:
         raise _NOT_FOUND from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@shared_router.get("/shared-receipts", response_model=list[SharedReceiptResponse])
+def get_shared_receipts(
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> list[SharedReceiptResponse]:
+    """Linked households' receipts we share: read-only summaries (X12)."""
+    return [
+        SharedReceiptResponse.model_validate(receipt)
+        for receipt in shared_receipts(session, household_id=principal.household_id)
+    ]
