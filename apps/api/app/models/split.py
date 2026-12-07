@@ -156,6 +156,11 @@ class Settlement(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     settled_on: Mapped[date] = mapped_column(Date, nullable=False)
     note: Mapped[str | None] = mapped_column(Text)
+    # A settle-up within an expense group (specs/groups GR8).
+    group_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("expense_groups.id", name="settlements_group_fk"),
+    )
     created_by_user_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), nullable=False
     )

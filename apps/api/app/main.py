@@ -23,6 +23,7 @@ from app.api.routes.recurring import router as recurring_router
 from app.api.routes.settlements import router as settlements_router
 from app.api.routes.household_links import router as household_links_router
 from app.api.routes.household_links import shared_router as shared_receipts_router
+from app.api.routes.groups import router as groups_router
 from app.api.routes.splits import router as splits_router
 from app.api.routes.diagnostics import router as diagnostics_router
 from app.db.session import engine
@@ -62,6 +63,7 @@ app.include_router(splits_router)
 app.include_router(settlements_router)
 app.include_router(household_links_router)
 app.include_router(shared_receipts_router)
+app.include_router(groups_router)
 app.include_router(diagnostics_router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

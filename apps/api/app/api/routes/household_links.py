@@ -160,6 +160,11 @@ def post_unlink(
         )
     except HouseholdLinkNotFoundError as exc:
         raise _NOT_FOUND from exc
+    except HouseholdLinkConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="These households share an open group; close it first",
+        ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

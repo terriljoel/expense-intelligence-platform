@@ -124,6 +124,12 @@ class Receipt(Base):
         PGUUID(as_uuid=True), ForeignKey("recurring_expenses.id", ondelete="SET NULL")
     )
     recurring_occurrence_date: Mapped[date | None] = mapped_column(Date)
+    # A bill of an expense group (specs/groups GR4); the group may belong to
+    # a linked household.
+    group_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("expense_groups.id", name="receipts_group_fk", ondelete="SET NULL"),
+    )
     created_by_user_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), nullable=False
     )

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     AuditEvent,
+    ExpenseGroup,
     Household,
     HouseholdMember,
     IncomeEntry,
@@ -203,6 +204,11 @@ def reset_household_data(
     session.execute(delete(Receipt).where(Receipt.household_id == household_id))
     session.execute(delete(IncomeEntry).where(IncomeEntry.household_id == household_id))
     session.execute(delete(Settlement).where(Settlement.household_id == household_id))
+    # Its groups go too; other households' bills in them return to their own
+    # balances (receipts.group_id is ON DELETE SET NULL, specs/groups).
+    session.execute(
+        delete(ExpenseGroup).where(ExpenseGroup.household_id == household_id)
+    )
     # Deliberate early commit: make the deletion durable *before* removing image
     # objects, so a failed commit can never leave receipts without their images.
     # After this commit the request session (SessionLocal.begin()) is closed for
