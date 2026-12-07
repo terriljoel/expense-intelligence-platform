@@ -32,7 +32,8 @@ from app.schemas.dashboard import (
     DashboardTrendPoint,
 )
 from app.services.money import round_money
-from app.services.settlement import receipt_consumption
+from app.services.household import HouseholdMemberNotFoundError
+from app.services.settlement import household_balances, receipt_consumption
 
 
 ZERO = Decimal("0.00")
@@ -148,6 +149,233 @@ def _member_spending(
 
 
 def build_dashboard(
+    session: Session,
+    *,
+    household_id: UUID,
+    year: int,
+    month: int,
+    person_id: UUID | None = None,
+) -> DashboardResponse:
+    """The household dashboard, or one person's share of it (spec D7)."""
+    household_view = _household_dashboard(
+        session, household_id=household_id, year=year, month=month
+    )
+    if person_id is None:
+        return household_view
+    return _person_dashboard(session, household_view, household_id, person_id)
+
+
+def _percentage(part: Decimal, whole: Decimal) -> Decimal:
+    return (part / whole * 100).quantize(Decimal("0.1")) if whole else ZERO
+
+
+def _person_dashboard(
+    session: Session,
+    household_view: DashboardResponse,
+    household_id: UUID,
+    person_id: UUID,
+) -> DashboardResponse:
+    """The household view with every receipt-based figure replaced by the
+    person's share of each receipt, plus household context (D7-D9)."""
+    person = session.execute(
+        select(HouseholdMember, User)
+        .join(User, User.id == HouseholdMember.user_id)
+        .where(
+            HouseholdMember.household_id == household_id,
+            HouseholdMember.user_id == person_id,
+        )
+    ).one_or_none()
+    if person is None:
+        raise HouseholdMemberNotFoundError
+    membership, user = person
+    year, month, currency = (
+        household_view.year,
+        household_view.month,
+        household_view.currency,
+    )
+    month_start = date(year, month, 1)
+    month_end = _next_month(year, month)
+    previous_start = date(year - (month == 1), 12 if month == 1 else month - 1, 1)
+    year_start, year_end = date(year, 1, 1), date(year + 1, 1, 1)
+
+    receipts = session.scalars(
+        select(Receipt)
+        .where(
+            Receipt.household_id == household_id,
+            Receipt.status == "approved",
+            Receipt.currency == currency,
+            Receipt.purchase_date >= min(previous_start, year_start),
+            Receipt.purchase_date < year_end,
+        )
+        .options(
+            selectinload(Receipt.payments),
+            selectinload(Receipt.items).selectinload(ReceiptItem.shares),
+        )
+    )
+    shares: list[tuple[Receipt, Decimal]] = []
+    for receipt in receipts:
+        amount = receipt_consumption(receipt).get(person_id, ZERO)
+        if amount:
+            shares.append((receipt, amount))
+
+    def total(rows: list[tuple[Receipt, Decimal]]) -> Decimal:
+        return _money(sum((amount for _, amount in rows), ZERO))
+
+    def within(start: date, end: date) -> list[tuple[Receipt, Decimal]]:
+        return [row for row in shares if start <= row[0].purchase_date < end]
+
+    month_rows = within(month_start, month_end)
+    year_rows = within(year_start, year_end)
+    month_total = total(month_rows)
+    previous_total = total(within(previous_start, month_start))
+
+    by_category: dict[str, Decimal] = {}
+    for receipt, amount in month_rows:
+        by_category[receipt.category] = by_category.get(receipt.category, ZERO) + amount
+    categories = [
+        DashboardCategory(
+            category=category,
+            amount=_money(amount),
+            percentage=_percentage(_money(amount), month_total),
+        )
+        for category, amount in sorted(
+            by_category.items(), key=lambda entry: (-entry[1], entry[0])
+        )
+    ]
+
+    income_by_month: dict[int, Decimal] = {
+        int(month_number): amount
+        for month_number, amount in session.execute(
+            select(
+                func.extract("month", IncomeEntry.received_date),
+                func.sum(IncomeEntry.amount),
+            )
+            .where(
+                IncomeEntry.household_id == household_id,
+                IncomeEntry.received_by_user_id == person_id,
+                IncomeEntry.currency == currency,
+                IncomeEntry.received_date >= year_start,
+                IncomeEntry.received_date < year_end,
+            )
+            .group_by(func.extract("month", IncomeEntry.received_date))
+        )
+    }
+    expense_by_month: dict[int, Decimal] = {}
+    for receipt, amount in year_rows:
+        key = receipt.purchase_date.month
+        expense_by_month[key] = expense_by_month.get(key, ZERO) + amount
+    trend = [
+        DashboardTrendPoint(
+            month=point.month,
+            label=point.label,
+            expense=_money(expense_by_month.get(point.month, ZERO)),
+            income=_money(income_by_month.get(point.month, ZERO)),
+            household_expense=point.expense,
+        )
+        for point in household_view.monthly_trend
+    ]
+    income_total = trend[month - 1].income
+
+    daily: dict[int, Decimal] = {}
+    for receipt, amount in month_rows:
+        day = receipt.purchase_date.day
+        daily[day] = daily.get(day, ZERO) + amount
+    daily_spending = [
+        DashboardSpendPoint(
+            label=point.label, amount=_money(daily.get(int(point.label), ZERO))
+        )
+        for point in household_view.daily_spending
+    ]
+    weekly_spending = [
+        DashboardSpendPoint(
+            label=f"Week {week}",
+            amount=sum(
+                (point.amount for point in daily_spending[(week - 1) * 7 : week * 7]),
+                ZERO,
+            ),
+        )
+        for week in range(1, len(household_view.weekly_spending) + 1)
+    ]
+
+    net = next(
+        (
+            member.net
+            for balance in household_balances(session, household_id=household_id)
+            if balance.currency == currency
+            for member in balance.members
+            if member.user_id == person_id
+        ),
+        ZERO,
+    )
+    return household_view.model_copy(
+        update={
+            "month_expense": month_total,
+            "previous_month_expense": previous_total,
+            "month_change_percentage": (
+                None
+                if previous_total == 0
+                else _percentage(month_total - previous_total, previous_total)
+            ),
+            "month_income": income_total,
+            "month_balance": income_total - month_total,
+            "year_expense": total(year_rows),
+            "receipt_count": len(month_rows),
+            "average_receipt": (
+                _money(month_total / len(month_rows)) if month_rows else ZERO
+            ),
+            "largest_receipt": _money(max((a for _, a in month_rows), default=ZERO)),
+            "categories": categories,
+            "monthly_trend": trend,
+            "top_merchants_month": _person_merchants(session, month_rows),
+            "top_merchants_year": _person_merchants(session, year_rows),
+            "daily_spending": daily_spending,
+            "weekly_spending": weekly_spending,
+            "person_id": str(person_id),
+            "person_name": user.display_name,
+            "person_is_guest": membership.role == "guest",
+            "household_month_expense": household_view.month_expense,
+            "person_net_balance": _money(net),
+        }
+    )
+
+
+def _person_merchants(
+    session: Session, rows: list[tuple[Receipt, Decimal]]
+) -> list[DashboardMerchant]:
+    """Top five merchants by the person's share, like `_merchant_rows`."""
+    amounts: dict[UUID | None, Decimal] = {}
+    counts: dict[UUID | None, int] = {}
+    for receipt, amount in rows:
+        amounts[receipt.merchant_id] = amounts.get(receipt.merchant_id, ZERO) + amount
+        counts[receipt.merchant_id] = counts.get(receipt.merchant_id, 0) + 1
+    top = sorted(amounts.items(), key=lambda entry: -entry[1])[:5]
+    ids = [merchant_id for merchant_id, _ in top if merchant_id is not None]
+    merchants = (
+        {
+            merchant.id: merchant
+            for merchant in session.scalars(
+                select(Merchant).where(Merchant.id.in_(ids))
+            )
+        }
+        if ids
+        else {}
+    )
+    result = []
+    for merchant_id, amount in top:
+        merchant = merchants.get(merchant_id) if merchant_id else None
+        result.append(
+            DashboardMerchant(
+                merchant_id=str(merchant_id) if merchant_id else None,
+                name=merchant.name if merchant else "Unspecified merchant",
+                address=merchant.address if merchant else None,
+                amount=_money(amount),
+                receipt_count=counts[merchant_id],
+            )
+        )
+    return result
+
+
+def _household_dashboard(
     session: Session, *, household_id: UUID, year: int, month: int
 ) -> DashboardResponse:
     household = session.get(Household, household_id)
@@ -455,6 +683,10 @@ def dashboard_csv(data: DashboardResponse) -> str:
     row("Expense Intelligence dashboard export")
     row("Period", f"{calendar.month_name[data.month]} {data.year}")
     row("Currency", data.currency)
+    if data.person_id is not None:
+        row("View", f"Share of {data.person_name or 'member'}")
+        row("Household month expense", data.household_month_expense)
+        row("Balance with household", data.person_net_balance)
     row()
     row("SUMMARY")
     row("Metric", "Value")
