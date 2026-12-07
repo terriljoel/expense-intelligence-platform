@@ -298,6 +298,19 @@ function memberName(id) {
   return state.members.find((member) => member.user_id === id)?.display_name || "Former member";
 }
 
+function isGuest(id) {
+  return state.members.find((member) => member.user_id === id)?.role === "guest";
+}
+
+function memberLabel(id) {
+  return `${memberName(id)}${isGuest(id) ? " (guest)" : ""}`;
+}
+
+function guestPayerOptions() {
+  const guests = state.members.filter((member) => member.role === "guest");
+  return guests.length ? `<optgroup label="Paid by a guest">${guests.map((guest) => `<option value="guest:${guest.user_id}">${escapeHtml(guest.display_name)} (guest)</option>`).join("")}</optgroup>` : "";
+}
+
 function activeCurrency() {
   return state.households.find((household) => household.is_active)?.default_currency || "EUR";
 }
@@ -349,8 +362,9 @@ async function loadMembers() {
 function renderMembers() {
   const canAdminister = canAdministerHousehold();
   const isOwner = canAdministerHousehold();
-  $("#member-count").textContent = `${state.members.length} member${state.members.length === 1 ? "" : "s"}`;
-  $("#member-list").innerHTML = state.members.map((member) => {
+  const people = state.members.filter((member) => member.role !== "guest");
+  $("#member-count").textContent = `${people.length} member${people.length === 1 ? "" : "s"}`;
+  $("#member-list").innerHTML = people.map((member) => {
     const isSelf = member.user_id === state.user.user_id;
     const canChange = canAdminister && (isOwner || (member.role !== "owner" && !isSelf));
     const canRemove = canAdminister && !isSelf && (isOwner || member.role !== "owner");
@@ -358,6 +372,7 @@ function renderMembers() {
     const roleOptions = ["owner", "member"].map((role) => `<option value="${role}"${role === member.role ? " selected" : ""}>${titleCase(role)}</option>`).join("");
     return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(member.display_name)}${isSelf ? " (you)" : ""}</strong><small>${escapeHtml(member.email || "No email")} · joined ${formatTime(member.joined_at)}</small></div><div class="member-actions">${canChange ? `<select data-member-role="${member.user_id}" aria-label="Role for ${escapeHtml(member.display_name)}">${roleOptions}</select>` : `<span class="status">${titleCase(member.role)}</span>`}${canResetPassword ? `<button class="icon-button" data-reset-password="${member.user_id}" data-member-name="${escapeHtml(member.display_name)}">Reset password</button>` : ""}${canRemove ? `<button class="icon-button delete" data-remove-member="${member.user_id}">Remove</button>` : ""}</div></div>`;
   }).join("") || `<p class="muted">No members found.</p>`;
+  renderGuests();
   $("#pending-invitation-list").innerHTML = state.invitations.map((invitation) => `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(invitation.email)}</strong><small>${titleCase(invitation.role)} · expires ${formatTime(invitation.expires_at)}</small></div><button class="icon-button delete" data-cancel-invitation="${invitation.id}">Cancel</button></div>`).join("") || `<p class="muted">No pending invitations.</p>`;
   $("#household-settings-card").hidden = !canAdminister;
   const form = $("#household-settings-form");
@@ -407,7 +422,7 @@ function renderSelects() {
     const placeholder = select.name === "destination_payment_method_id" ? "Not specified" : (select.closest("#receipt-create-form") ? "Add payment later" : "Choose method");
     const allowsHouseholdMethods = Boolean(select.closest("#receipt-create-form, #payment-form"));
     const methods = state.methods.filter((method) => method.is_active && (allowsHouseholdMethods || method.user_id === state.user.user_id));
-    select.innerHTML = `<option value="">${placeholder}</option>${methods.map((method) => `<option value="${method.id}">${escapeHtml(methodName(method.id))}${allowsHouseholdMethods && canAdministerHousehold() ? ` — ${escapeHtml(memberName(method.user_id))}` : ""}</option>`).join("")}`;
+    select.innerHTML = `<option value="">${placeholder}</option>${methods.map((method) => `<option value="${method.id}">${escapeHtml(methodName(method.id))}${allowsHouseholdMethods && canAdministerHousehold() ? ` — ${escapeHtml(memberName(method.user_id))}` : ""}</option>`).join("")}${select.closest("#payment-form") ? guestPayerOptions() : ""}`;
     select.value = selected;
   });
 }
@@ -586,6 +601,7 @@ function closeReceipt() {
 }
 
 function renderReceiptDetail() {
+  renderSelects();
   const receipt = state.receipt;
   const editable = receipt.status === "draft";
   $("#detail-merchant").textContent = merchantName(receipt.merchant_id);
@@ -643,7 +659,7 @@ function renderItems() {
 function renderPayments() {
   $("#payment-count").textContent = `${state.payments.length} payment${state.payments.length === 1 ? "" : "s"}`;
   $("#payment-list").innerHTML = state.payments.length ? state.payments.map((payment) => `
-    <div class="line-item"><div class="line-copy"><strong>${escapeHtml(payment.payment_method_name || methodName(payment.payment_method_id))}${payment.payment_method_last_four ? ` •••• ${payment.payment_method_last_four}` : ""}</strong><small>${money(payment.amount, state.receipt.currency)} · paid by ${escapeHtml(payment.payer_display_name || memberName(payment.user_id))}</small></div>
+    <div class="line-item"><div class="line-copy"><strong>${payment.payment_method_id ? escapeHtml(payment.payment_method_name || methodName(payment.payment_method_id)) : "Paid by a guest"}${payment.payment_method_last_four ? ` •••• ${payment.payment_method_last_four}` : ""}</strong><small>${money(payment.amount, state.receipt.currency)} · paid by ${escapeHtml(payment.payer_display_name || memberName(payment.user_id))}</small></div>
     ${state.receipt.status === "draft" ? `<div class="line-actions"><button class="icon-button" data-edit-payment="${payment.id}">Edit</button><button class="icon-button delete" data-delete-payment="${payment.id}">Delete</button></div>` : ""}</div>`).join("") : `<p class="muted">No payments added.</p>`;
 }
 
@@ -715,8 +731,8 @@ function fillSplitForm() {
   const values = new Map(existing.shares.map((share) => [share.user_id, share.value]));
   const people = [...state.members.map((member) => member.user_id), ...[...values.keys()].filter((id) => !state.members.some((member) => member.user_id === id))];
   $("#split-members").innerHTML = people.map((userId) => {
-    const checked = existing.type ? values.has(userId) : true;
-    return `<div class="split-member"><label class="split-check"><input type="checkbox" data-split-user="${userId}"${checked ? " checked" : ""} /> ${escapeHtml(memberName(userId))}</label><input type="number" step="0.01" inputmode="decimal" data-split-value="${userId}" value="${values.get(userId) ?? ""}" aria-label="Value for ${escapeHtml(memberName(userId))}" /></div>`;
+    const checked = existing.type ? values.has(userId) : !isGuest(userId);
+    return `<div class="split-member"><label class="split-check"><input type="checkbox" data-split-user="${userId}"${checked ? " checked" : ""} /> ${escapeHtml(memberLabel(userId))}</label><input type="number" step="0.01" inputmode="decimal" data-split-value="${userId}" value="${values.get(userId) ?? ""}" aria-label="Value for ${escapeHtml(memberName(userId))}" /></div>`;
   }).join("");
   $("#clear-split").hidden = !existing.type;
   updateSplitHint();
@@ -789,10 +805,10 @@ function renderBalances() {
       const net = Number(member.net);
       const status = net > 0 ? `<span class="status ok">Is owed ${money(net, currency.currency)}</span>` : net < 0 ? `<span class="status bad">Owes ${money(-net, currency.currency)}</span>` : `<span class="status">Settled</span>`;
       const settleUps = Number(member.settlements_sent) || Number(member.settlements_received) ? ` · settle-ups sent ${money(member.settlements_sent, currency.currency)}, received ${money(member.settlements_received, currency.currency)}` : "";
-      return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(member.display_name || "Former member")}${member.user_id === state.user.user_id ? " (you)" : ""}${member.is_active ? "" : " · former member"}</strong><small>Paid ${money(member.paid, currency.currency)} · their share ${money(member.consumed, currency.currency)}${settleUps}</small></div><div class="line-actions">${status}${net < 0 ? `<button class="icon-button" data-settle-user="${member.user_id}" data-settle-currency="${escapeHtml(currency.currency)}">Settle up</button>` : ""}</div></div>`;
+      return `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(member.display_name || "Former member")}${member.user_id === state.user.user_id ? " (you)" : ""}${isGuest(member.user_id) ? " · guest" : ""}${member.is_active ? "" : " · former member"}</strong><small>Paid ${money(member.paid, currency.currency)} · their share ${money(member.consumed, currency.currency)}${settleUps}</small></div><div class="line-actions">${status}${net < 0 ? `<button class="icon-button" data-settle-user="${member.user_id}" data-settle-currency="${escapeHtml(currency.currency)}">Settle up</button>` : ""}</div></div>`;
     }).join("")}</section>`).join("") : `<section class="card"><p class="muted">No shared spending yet. Split a receipt and approve it to see who owes whom.</p></section>`;
 
-  const options = state.members.map((member) => `<option value="${member.user_id}">${escapeHtml(member.display_name)}</option>`).join("");
+  const options = state.members.map((member) => `<option value="${member.user_id}">${escapeHtml(memberLabel(member.user_id))}</option>`).join("");
   $$("[data-settlement-member]").forEach((select) => { const value = select.value; select.innerHTML = options; if (value) select.value = value; });
   const form = $("#settlement-form");
   if (!form.elements.from_user_id.value || form.elements.from_user_id.value === form.elements.to_user_id.value) {
@@ -807,6 +823,52 @@ function renderBalances() {
     const canDelete = settlement.created_by_user_id === state.user.user_id || canAdministerHousehold();
     return `<div class="line-item"><div class="line-copy"><strong>${escapeHtml(personName(settlement.from_user_id))} paid ${escapeHtml(personName(settlement.to_user_id))} ${money(settlement.amount, settlement.currency)}</strong><small>${formatDate(settlement.settled_on)}${settlement.note ? ` · ${escapeHtml(settlement.note)}` : ""} · recorded by ${escapeHtml(personName(settlement.created_by_user_id))}</small></div>${canDelete ? `<div class="line-actions"><button class="icon-button delete" data-delete-settlement="${settlement.id}">Delete</button></div>` : ""}</div>`;
   }).join("") : `<p class="muted">No settle-ups recorded.</p>`;
+}
+
+function renderGuests() {
+  const guests = state.members.filter((member) => member.role === "guest");
+  $("#guest-count").textContent = `${guests.length} guest${guests.length === 1 ? "" : "s"}`;
+  $("#guest-list").innerHTML = guests.map((guest) => `<div class="setting-item"><div class="line-copy"><strong>${escapeHtml(guest.display_name)}</strong><small>Guest · added ${formatTime(guest.joined_at)}</small></div><div class="line-actions"><button class="icon-button" data-rename-guest="${guest.user_id}">Rename</button><button class="icon-button delete" data-remove-guest="${guest.user_id}">Remove</button></div></div>`).join("") || `<p class="muted">No guests yet.</p>`;
+}
+
+function resetGuestForm() {
+  const form = $("#guest-form");
+  form.reset();
+  form.elements.edit_id.value = "";
+  form.querySelector("button[type=submit]").textContent = "Add guest";
+  $("[data-cancel-guest]").hidden = true;
+}
+
+async function reloadMembers() {
+  state.members = await api("/household/members");
+  renderMembers();
+}
+
+function bindGuestEvents() {
+  const form = $("#guest-form");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const editId = form.elements.edit_id.value;
+    const body = JSON.stringify({ display_name: form.elements.display_name.value });
+    const result = await run(() => api(editId ? `/household/guests/${editId}` : "/household/guests", { method: editId ? "PATCH" : "POST", body }), editId ? "Guest renamed" : "Guest added").catch(() => null);
+    if (result) { resetGuestForm(); await reloadMembers(); }
+  });
+  $("[data-cancel-guest]").addEventListener("click", resetGuestForm);
+  $("#guest-list").addEventListener("click", async (event) => {
+    const rename = event.target.closest("[data-rename-guest]");
+    const remove = event.target.closest("[data-remove-guest]");
+    if (rename) {
+      form.elements.edit_id.value = rename.dataset.renameGuest;
+      form.elements.display_name.value = memberName(rename.dataset.renameGuest);
+      form.querySelector("button[type=submit]").textContent = "Save name";
+      $("[data-cancel-guest]").hidden = false;
+      form.elements.display_name.focus();
+    }
+    if (remove && confirm(`Remove ${memberName(remove.dataset.removeGuest)}? Their past splits, payments and balance stay.`)) {
+      const result = await run(() => api(`/household/guests/${remove.dataset.removeGuest}`, { method: "DELETE" }), "Guest removed").catch(() => false);
+      if (result !== false) await reloadMembers();
+    }
+  });
 }
 
 function bindSplitEvents() {
@@ -1138,14 +1200,19 @@ function bindEvents() {
   $("#payment-form").addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); const editId = data.get("edit_id");
     const path = editId ? `/receipts/${state.receipt.id}/payments/${editId}` : `/receipts/${state.receipt.id}/payments`;
-    const result = await run(() => api(path, { method: editId ? "PATCH" : "POST", body: JSON.stringify({ payment_method_id: data.get("payment_method_id"), amount: data.get("amount") }) }), editId ? "Payment updated" : "Payment added").catch(() => null);
+    const payer = String(data.get("payment_method_id"));
+    const guestId = payer.startsWith("guest:") ? payer.slice(6) : null;
+    const editing = editId ? state.payments.find((entry) => entry.id === editId) : null;
+    if (editing && guestId && guestId !== editing.user_id) { notify("To change who paid to a guest, delete this payment and add it again.", true); return; }
+    const body = guestId ? (editing ? { amount: data.get("amount") } : { paid_by_guest_id: guestId, amount: data.get("amount") }) : { payment_method_id: payer, amount: data.get("amount") };
+    const result = await run(() => api(path, { method: editId ? "PATCH" : "POST", body: JSON.stringify(body) }), editId ? "Payment updated" : "Payment added").catch(() => null);
     if (result) { resetPaymentForm(); await refreshReceipt(); }
   });
   $("[data-cancel-payment]").addEventListener("click", resetPaymentForm);
 
   $("#payment-list").addEventListener("click", async (event) => {
     const edit = event.target.closest("[data-edit-payment]"); const remove = event.target.closest("[data-delete-payment]");
-    if (edit) { const payment = state.payments.find((entry) => entry.id === edit.dataset.editPayment); const form = $("#payment-form"); form.elements.edit_id.value = payment.id; form.elements.payment_method_id.value = payment.payment_method_id; form.elements.amount.value = payment.amount; form.querySelector("button[type=submit]").textContent = "Save payment"; $("[data-cancel-payment]").hidden = false; form.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    if (edit) { const payment = state.payments.find((entry) => entry.id === edit.dataset.editPayment); const form = $("#payment-form"); form.elements.edit_id.value = payment.id; form.elements.payment_method_id.value = payment.payment_method_id || `guest:${payment.user_id}`; form.elements.amount.value = payment.amount; form.querySelector("button[type=submit]").textContent = "Save payment"; $("[data-cancel-payment]").hidden = false; form.scrollIntoView({ behavior: "smooth", block: "center" }); }
     if (remove && confirm("Delete this payment?")) { const result = await run(() => api(`/receipts/${state.receipt.id}/payments/${remove.dataset.deletePayment}`, { method: "DELETE" }), "Payment deleted").catch(() => false); if (result !== false) await refreshReceipt(); }
   });
 
@@ -1331,6 +1398,7 @@ async function loadAuthenticatedData() {
 async function init() {
   bindEvents();
   bindSplitEvents();
+  bindGuestEvents();
   const invitationMatch = location.hash.match(/^#invite\/([A-Za-z0-9_-]+)$/);
   if (invitationMatch) { await showInvitation(invitationMatch[1]); return; }
   try {

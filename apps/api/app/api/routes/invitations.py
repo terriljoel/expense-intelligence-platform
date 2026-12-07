@@ -15,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
 from app.models import Household, HouseholdMember, User
 from app.schemas.household import (
+    GuestRequest,
     HouseholdResponse,
     HouseholdUpdate,
     MemberPasswordReset,
@@ -56,6 +57,13 @@ from app.services.household import (
     update_member_role,
 )
 from app.services.auth import SESSION_COOKIE_NAME
+from app.services.guest import (
+    GuestNameConflictError,
+    GuestNotFoundError,
+    add_guest,
+    remove_guest,
+    rename_guest,
+)
 
 
 household_router = APIRouter(prefix="/household", tags=["household"])
@@ -238,6 +246,70 @@ def delete_household_member(
             status_code=status.HTTP_409_CONFLICT,
             detail="The last household owner cannot be removed",
         ) from exc
+
+
+_GUEST_NAME_TAKEN = "Someone in this household already has that name"
+
+
+@household_router.post(
+    "/guests",
+    response_model=HouseholdMemberResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_guest(
+    payload: GuestRequest,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> HouseholdMemberResponse:
+    try:
+        membership, user = add_guest(
+            session,
+            household_id=principal.household_id,
+            actor_user_id=principal.user_id,
+            display_name=payload.display_name,
+        )
+    except GuestNameConflictError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, _GUEST_NAME_TAKEN) from exc
+    return _member_response(membership=membership, user=user)
+
+
+@household_router.patch("/guests/{guest_id}", response_model=HouseholdMemberResponse)
+def patch_guest(
+    guest_id: UUID,
+    payload: GuestRequest,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> HouseholdMemberResponse:
+    try:
+        membership, user = rename_guest(
+            session,
+            household_id=principal.household_id,
+            actor_user_id=principal.user_id,
+            guest_id=guest_id,
+            display_name=payload.display_name,
+        )
+    except GuestNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Guest not found") from exc
+    except GuestNameConflictError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, _GUEST_NAME_TAKEN) from exc
+    return _member_response(membership=membership, user=user)
+
+
+@household_router.delete("/guests/{guest_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_guest(
+    guest_id: UUID,
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> None:
+    try:
+        remove_guest(
+            session,
+            household_id=principal.household_id,
+            actor_user_id=principal.user_id,
+            guest_id=guest_id,
+        )
+    except GuestNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Guest not found") from exc
 
 
 @household_router.post(

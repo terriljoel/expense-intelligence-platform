@@ -73,7 +73,7 @@ class HouseholdMember(Base):
     __tablename__ = "household_members"
     __table_args__ = (
         CheckConstraint(
-            "role IN ('owner', 'member')",
+            "role IN ('owner', 'member', 'guest')",
             name="household_members_role_valid",
         ),
     )

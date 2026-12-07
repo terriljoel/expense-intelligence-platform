@@ -93,8 +93,17 @@ class PaymentMethodResponse(BaseModel):
 
 
 class ReceiptPaymentCreate(BaseModel):
-    payment_method_id: UUID
+    """Paid with one of a member's methods, or by a guest (no method)."""
+
+    payment_method_id: UUID | None = None
+    paid_by_guest_id: UUID | None = None
     amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+
+    @model_validator(mode="after")
+    def one_payer(self) -> Self:
+        if (self.payment_method_id is None) == (self.paid_by_guest_id is None):
+            raise ValueError("Give either a payment method or a guest who paid")
+        return self
 
 
 class ReceiptPaymentUpdate(UpdateRequest):
