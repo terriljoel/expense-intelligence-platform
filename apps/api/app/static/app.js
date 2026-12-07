@@ -696,6 +696,22 @@ async function openReceipt(id) {
   }
 }
 
+function openCaptureForm() {
+  history.replaceState(null, "", `${location.pathname}#receipts/scan`);
+  $("#receipt-create-form").hidden = true;
+  $("#capture-review").hidden = true;
+  $("#receipt-capture-form").hidden = false;
+}
+
+function openCreateForm() {
+  const form = $("#receipt-create-form");
+  form.elements.capture_id.value = "";
+  form.hidden = false;
+  form.elements.purchase_date.value = today();
+  form.elements.currency.value = activeCurrency();
+  $("#capture-merchant-hint").hidden = true;
+}
+
 function closeReceipt() {
   state.receipt = null;
   $("#receipt-detail").hidden = true;
@@ -835,10 +851,13 @@ function fillSplitForm() {
   form.elements.split_type.value = existing.type || "equal";
   const values = new Map(existing.shares.map((share) => [share.user_id, share.value]));
   const rank = (member) => (member.role === "linked" ? 2 : member.role === "guest" ? 1 : 0);
-  const ordered = [...state.members].sort((a, b) => rank(a) - rank(b));
-  const people = [...ordered.map((member) => member.user_id), ...[...values.keys()].filter((id) => !state.members.some((member) => member.user_id === id))];
+  // GR18: a group receipt is split among the group's people, all ticked at first.
+  const groupPeople = window.groups?.splitPeople(state.receipt);
+  const pool = state.members.filter((member) => !groupPeople || groupPeople.includes(member.user_id));
+  const ordered = [...pool].sort((a, b) => rank(a) - rank(b));
+  const people = [...ordered.map((member) => member.user_id), ...[...values.keys()].filter((id) => !pool.some((member) => member.user_id === id))];
   $("#split-members").innerHTML = people.map((userId) => {
-    const checked = existing.type ? values.has(userId) : !isGuest(userId) && !isLinked(userId);
+    const checked = existing.type ? values.has(userId) : groupPeople ? true : !isGuest(userId) && !isLinked(userId);
     return `<div class="split-member"><label class="split-check"><input type="checkbox" data-split-user="${userId}"${checked ? " checked" : ""} /> ${escapeHtml(memberLabel(userId))}</label><input type="number" step="0.01" inputmode="decimal" data-split-value="${userId}" value="${values.get(userId) ?? ""}" aria-label="Value for ${escapeHtml(memberName(userId))}" /></div>`;
   }).join("");
   $("#clear-split").hidden = !existing.type;
@@ -1280,18 +1299,12 @@ function bindEvents() {
   });
   $("#print-dashboard").addEventListener("click", () => window.print());
   $("#show-capture-receipt").addEventListener("click", () => {
-    history.replaceState(null, "", `${location.pathname}#receipts/scan`);
-    $("#receipt-create-form").hidden = true;
-    $("#capture-review").hidden = true;
-    $("#receipt-capture-form").hidden = false;
+    openCaptureForm();
+    window.groups?.fillCreateGroup().catch((error) => notify(error.message, true));
   });
   $("#show-create-receipt").addEventListener("click", () => {
-    const form = $("#receipt-create-form");
-    form.elements.capture_id.value = "";
-    form.hidden = false;
-    form.elements.purchase_date.value = today();
-    form.elements.currency.value = activeCurrency();
-    $("#capture-merchant-hint").hidden = true;
+    openCreateForm();
+    window.groups?.fillCreateGroup().catch((error) => notify(error.message, true));
   });
   $("[data-cancel-create]").addEventListener("click", () => {
     $("#receipt-create-form").hidden = true;
@@ -1368,7 +1381,7 @@ function bindEvents() {
 
   $("#receipt-create-form").addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form);
-    const receipt = await run(() => api("/receipts", { method: "POST", body: JSON.stringify({ capture_id: data.get("capture_id") || null, merchant_id: data.get("merchant_id") || null, payment_method_id: data.get("payment_method_id") || null, category: data.get("category"), receipt_number: data.get("receipt_number") || null, purchase_date: data.get("purchase_date"), stated_total: data.get("stated_total"), currency: String(data.get("currency")).toUpperCase(), notes: data.get("notes") || null }) }), "Receipt created").catch(() => null);
+    const receipt = await run(() => api("/receipts", { method: "POST", body: JSON.stringify({ capture_id: data.get("capture_id") || null, merchant_id: data.get("merchant_id") || null, payment_method_id: data.get("payment_method_id") || null, category: data.get("category"), receipt_number: data.get("receipt_number") || null, purchase_date: data.get("purchase_date"), stated_total: data.get("stated_total"), currency: String(data.get("currency")).toUpperCase(), notes: data.get("notes") || null, group_id: data.get("group_id") || null }) }), "Receipt created").catch(() => null);
     if (receipt) { form.reset(); form.hidden = true; resetCaptureUi(); await loadReceipts(); await openReceipt(receipt.id); }
   });
 
@@ -1625,5 +1638,5 @@ async function init() {
   }
 }
 
-window.expenseApp = { api, escapeHtml, notify, refreshReceipt, state, money, formatDate, today, run, switchView, openReceipt, canAdministerHousehold };
+window.expenseApp = { api, escapeHtml, notify, refreshReceipt, state, money, formatDate, today, run, switchView, openReceipt, closeReceipt, openCaptureForm, openCreateForm, renderSplit, canAdministerHousehold };
 init();

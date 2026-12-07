@@ -39,6 +39,7 @@ class ReceiptCreate(BaseModel):
     stated_total: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
     notes: str | None = Field(default=None, max_length=1000)
     receipt_number: str | None = Field(default=None, max_length=100)
+    group_id: UUID | None = None  # GR17: start the receipt in a group
 
     @field_validator("notes", "receipt_number")
     @classmethod
