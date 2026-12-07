@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
     AuditEvent,
+    HouseholdMember,
     Merchant,
     Receipt,
     ReceiptCapture,
@@ -676,30 +677,41 @@ def add_receipt_payment(
     household_id: UUID,
     receipt_id: UUID,
     user_id: UUID,
-    payment_method_id: UUID,
+    payment_method_id: UUID | None,
     amount: Decimal,
+    actor_user_id: UUID | None = None,
 ) -> ReceiptPayment:
+    """Add a payment by ``user_id``.
+
+    Without a payment method the payer must be an active guest
+    (guest-members spec G7); ``actor_user_id`` defaults to the payer.
+    """
     get_editable_receipt(
         session, household_id=household_id, receipt_id=receipt_id
     )
 
-    get_payment_method(
-        session,
-        household_id=household_id,
-        user_id=user_id,
-        payment_method_id=payment_method_id,
-        active_only=True,
-    )
+    if payment_method_id is None:
+        # Imported here: app.services.guest imports this module.
+        from app.services.guest import get_active_guest
 
-    existing_payment = session.scalar(
-        select(ReceiptPayment.id).where(
-            ReceiptPayment.receipt_id == receipt_id,
-            ReceiptPayment.user_id == user_id,
-            ReceiptPayment.payment_method_id == payment_method_id,
+        get_active_guest(session, household_id=household_id, guest_id=user_id)
+    else:
+        get_payment_method(
+            session,
+            household_id=household_id,
+            user_id=user_id,
+            payment_method_id=payment_method_id,
+            active_only=True,
         )
-    )
-    if existing_payment is not None:
-        raise ReceiptPaymentConflictError
+        existing_payment = session.scalar(
+            select(ReceiptPayment.id).where(
+                ReceiptPayment.receipt_id == receipt_id,
+                ReceiptPayment.user_id == user_id,
+                ReceiptPayment.payment_method_id == payment_method_id,
+            )
+        )
+        if existing_payment is not None:
+            raise ReceiptPaymentConflictError
 
     payment = ReceiptPayment(
         household_id=household_id,
@@ -713,12 +725,15 @@ def add_receipt_payment(
     record_audit_event(
         session,
         household_id=household_id,
-        actor_user_id=user_id,
+        actor_user_id=actor_user_id or user_id,
         receipt_id=receipt_id,
         event_type="payment_added",
         event_data={
             "payment_id": str(payment.id),
-            "payment_method_id": str(payment_method_id),
+            "payment_method_id": (
+                str(payment_method_id) if payment_method_id is not None else None
+            ),
+            "paid_by_user_id": str(user_id),
             "amount": str(payment.amount),
         },
     )
@@ -763,7 +778,14 @@ def get_receipt_payment(
         ReceiptPayment.household_id == household_id,
     )
     if user_id is not None:
-        statement = statement.where(ReceiptPayment.user_id == user_id)
+        # A member manages their own payments and any guest's (G7).
+        guests = select(HouseholdMember.user_id).where(
+            HouseholdMember.household_id == household_id,
+            HouseholdMember.role == "guest",
+        )
+        statement = statement.where(
+            or_(ReceiptPayment.user_id == user_id, ReceiptPayment.user_id.in_(guests))
+        )
     if for_update:
         statement = statement.with_for_update()
     payment = session.scalar(statement)

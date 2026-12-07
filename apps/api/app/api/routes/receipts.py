@@ -30,6 +30,7 @@ from app.schemas.payment import (
     ReceiptPaymentUpdate,
     ReceiptReconciliationResponse,
 )
+from app.services.guest import GuestNotFoundError
 from app.services.merchant import MerchantNotFoundError
 from app.services.receipt_capture import CaptureNotFoundError
 from app.services.receipt import (
@@ -484,7 +485,13 @@ def post_receipt_payment(
     session: Session = Depends(get_db_session),
 ) -> ReceiptPaymentResponse:
     try:
-        payment_user_id = _payment_owner(session, principal, payload.payment_method_id)
+        if payload.paid_by_guest_id is not None:
+            payment_user_id = payload.paid_by_guest_id
+        else:
+            assert payload.payment_method_id is not None  # schema: one payer
+            payment_user_id = _payment_owner(
+                session, principal, payload.payment_method_id
+            )
         payment = add_receipt_payment(
             session,
             household_id=principal.household_id,
@@ -492,7 +499,13 @@ def post_receipt_payment(
             user_id=payment_user_id,
             payment_method_id=payload.payment_method_id,
             amount=payload.amount,
+            actor_user_id=principal.user_id,
         )
+    except GuestNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The guest who paid must be an active guest of this household",
+        ) from exc
     except ReceiptNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
