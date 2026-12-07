@@ -31,7 +31,26 @@ def _created_at() -> sa.Column:
     )
 
 
+_AUDIT_TYPES_BEFORE = (
+    "'receipt_created', 'receipt_updated', "
+    "'item_added', 'item_updated', 'item_removed', "
+    "'payment_added', 'payment_updated', 'payment_removed', "
+    "'receipt_approved', 'receipt_voided'"
+)
+_AUDIT_TYPES_SPLIT = (
+    "'item_split_set', 'item_split_cleared', 'bill_split_set', 'bill_split_cleared'"
+)
+
+
+def _set_audit_types(types: str) -> None:
+    op.drop_constraint("audit_events_type_valid", "audit_events", type_="check")
+    op.create_check_constraint(
+        "audit_events_type_valid", "audit_events", f"event_type IN ({types})"
+    )
+
+
 def upgrade() -> None:
+    _set_audit_types(f"{_AUDIT_TYPES_BEFORE}, {_AUDIT_TYPES_SPLIT}")
     op.add_column("receipt_items", sa.Column("split_type", sa.Text()))
     op.create_check_constraint(
         "receipt_items_split_type_valid",
@@ -146,6 +165,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(f"DELETE FROM audit_events WHERE event_type IN ({_AUDIT_TYPES_SPLIT})")
+    _set_audit_types(_AUDIT_TYPES_BEFORE)
     op.drop_index("settlements_household_settled_on_idx", table_name="settlements")
     op.drop_table("settlements")
     op.drop_index(

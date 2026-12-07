@@ -40,7 +40,9 @@ class AuditEvent(Base):
             "event_type IN ('receipt_created', 'receipt_updated', "
             "'item_added', 'item_updated', 'item_removed', "
             "'payment_added', 'payment_updated', 'payment_removed', "
-            "'receipt_approved', 'receipt_voided')",
+            "'receipt_approved', 'receipt_voided', "
+            "'item_split_set', 'item_split_cleared', "
+            "'bill_split_set', 'bill_split_cleared')",
             name="audit_events_type_valid",
         ),
         Index(
