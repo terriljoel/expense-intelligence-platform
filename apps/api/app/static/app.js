@@ -1183,7 +1183,10 @@ function bindEvents() {
 
   $("#item-form").addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); const editId = data.get("edit_id");
-    const payload = { description: data.get("description"), line_type: data.get("line_type"), line_total: data.get("line_total") };
+    const lineType = data.get("line_type");
+    // A discount is stored as a negative amount; people type it as "2.00".
+    const lineTotal = lineType === "discount" ? (-Math.abs(Number(data.get("line_total")))).toFixed(2) : data.get("line_total");
+    const payload = { description: data.get("description"), line_type: lineType, line_total: lineTotal };
     if (!editId) payload.position = Math.max(0, ...state.items.map((item) => item.position)) + 1;
     const path = editId ? `/receipts/${state.receipt.id}/items/${editId}` : `/receipts/${state.receipt.id}/items`;
     const result = await run(() => api(path, { method: editId ? "PATCH" : "POST", body: JSON.stringify(payload) }), editId ? "Item updated" : "Item added").catch(() => null);
@@ -1193,7 +1196,7 @@ function bindEvents() {
 
   $("#item-list").addEventListener("click", async (event) => {
     const edit = event.target.closest("[data-edit-item]"); const remove = event.target.closest("[data-delete-item]");
-    if (edit) { const item = state.items.find((entry) => entry.id === edit.dataset.editItem); const form = $("#item-form"); form.elements.edit_id.value = item.id; form.elements.description.value = item.description; form.elements.line_type.value = item.line_type; form.elements.line_total.value = item.line_total; form.querySelector("button[type=submit]").textContent = "Save item"; $("[data-cancel-item]").hidden = false; form.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    if (edit) { const item = state.items.find((entry) => entry.id === edit.dataset.editItem); const form = $("#item-form"); form.elements.edit_id.value = item.id; form.elements.description.value = item.description; form.elements.line_type.value = item.line_type; form.elements.line_total.value = item.line_type === "discount" ? Math.abs(Number(item.line_total)).toFixed(2) : item.line_total; form.querySelector("button[type=submit]").textContent = "Save item"; $("[data-cancel-item]").hidden = false; form.scrollIntoView({ behavior: "smooth", block: "center" }); }
     if (remove && confirm("Delete this item?")) { const result = await run(() => api(`/receipts/${state.receipt.id}/items/${remove.dataset.deleteItem}`, { method: "DELETE" }), "Item deleted").catch(() => false); if (result !== false) await refreshReceipt(); }
   });
 

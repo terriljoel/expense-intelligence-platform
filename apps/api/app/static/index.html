@@ -270,6 +270,7 @@
                   <label>Type<select name="line_type"><option>product</option><option>deposit</option><option>discount</option><option>fee</option><option>tax</option><option>adjustment</option></select></label>
                   <label>Amount<input name="line_total" type="number" step="0.01" inputmode="decimal" required /></label>
                 </div>
+                <p class="muted field-hint">For a discount, enter the amount saved (for example 0.50); it is deducted from the receipt.</p>
                 <div class="form-actions"><button class="secondary" type="submit">Add item</button><button class="text-button" type="button" data-cancel-item hidden>Cancel edit</button></div>
               </form>
               <div id="item-list" class="line-list"></div>

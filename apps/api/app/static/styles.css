@@ -311,3 +311,4 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 .line-copy small.split-line { margin-top: 3px; color: var(--green-dark); }
 .balance-intro { margin: -12px 0 18px; }
 #split-totals:not(:empty) { margin-bottom: 4px; }
+.field-hint { margin: -4px 0 0; font-size: .8rem; }
