@@ -256,7 +256,8 @@ def household_balances(
     balances = []
     for currency in sorted(ledgers):
         for user_id, (_, active) in people.items():
-            if active:
+            # Linked people appear only once they share something (X9).
+            if active and user_id not in linked_households:
                 row(currency, user_id)
         members = [
             balance

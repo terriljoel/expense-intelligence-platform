@@ -75,6 +75,7 @@ def test_my_balances_show_them_with_their_household(
     assert rows[str(other.owner)]["net"] == "-13.00"
     assert rows[str(other.owner)]["household_name"] is not None
     assert rows[str(alex)]["household_name"] is None
+    assert str(other.member) not in rows  # linked, but shares nothing yet
     assert sum(Decimal(m["net"]) for m in eur["members"]) == 0
 
 

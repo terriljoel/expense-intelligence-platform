@@ -1,6 +1,6 @@
 # Spec: Splitting expenses across households
 
-Status: Approved (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
+Status: Implemented, awaiting manual check of X16 (2026-12-07)   ·   Owner: project owner   ·   Date: 2026-12-07
 Source: user request 2026-12-07 ("now cross household splitting of expenses"). Follows `specs/bill-splitting/spec.md` (follow-up "a ledger shared between two households") and `specs/guest-members/spec.md` (non-goal "sharing splits or balances with another household").
 
 ## Problem & goal
@@ -72,4 +72,5 @@ Each receipt stays in the household that recorded it, and so does its ledger. Th
 - [x] X1–X16 and the dashboard assumption approved by the user 2026-12-07.
 
 ## Proposed follow-ups (not in this feature)
+- Netting across ledgers: if I owe Jana €8 in her ledger and she owes me €13 in mine, both show separately; one €5 settle-up cannot clear both today.
 - Deleting a cross-household settle-up from the other household's side. Today it is deleted in the ledger's household (by its recorder there or an owner).

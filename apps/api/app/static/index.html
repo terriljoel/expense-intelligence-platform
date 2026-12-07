@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#18392b" />
     <title>Expense Intelligence</title>
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/static/styles.css?v=20261207-person-view" />
-    <script src="/static/app.js?v=20261207-person-view" defer></script>
+    <link rel="stylesheet" href="/static/styles.css?v=20261207-linked-households" />
+    <script src="/static/app.js?v=20261207-linked-households" defer></script>
     <script src="/static/js/product-intelligence.js?v=20260805-product-knowledge" defer></script>
   </head>
   <body>
@@ -209,6 +209,10 @@
 
           <div id="receipt-summary" class="summary-grid"></div>
           <div id="receipt-list" class="receipt-list" aria-live="polite"></div>
+          <section id="shared-receipts-card" class="card" hidden>
+            <div class="section-heading"><div><h2>Shared with us</h2><p class="muted">Receipts of linked households that you share. Read-only; your share counts in your dashboard.</p></div><span id="shared-receipt-count" class="muted"></span></div>
+            <div id="shared-receipt-list" class="line-list"></div>
+          </section>
         </div>
 
         <article id="receipt-detail" hidden>
@@ -418,11 +422,14 @@
         </div>
         <p class="muted balance-intro">From approved receipts and recorded settle-ups, per currency. Lines without a split count for whoever paid.</p>
         <div id="balance-list"></div>
+        <div id="linked-balance-list"></div>
         <div class="two-column">
           <section class="card">
             <h2>Record a settle-up</h2>
             <p class="muted">Someone paid someone back, for example by bank transfer.</p>
             <form id="settlement-form" class="compact-form">
+              <input name="ledger_household_id" type="hidden" />
+              <p id="settlement-ledger-note" class="muted field-hint" hidden></p>
               <div class="inline-fields">
                 <label>Who paid<select name="from_user_id" data-settlement-member required></select></label>
                 <label>Paid to<select name="to_user_id" data-settlement-member required></select></label>
@@ -491,6 +498,17 @@
             <div class="form-actions"><button class="primary" type="submit">Add guest</button><button class="text-button" type="button" data-cancel-guest hidden>Cancel rename</button></div>
           </form>
           <div id="guest-list" class="setting-list"></div>
+        </section>
+        <section id="linked-households-card" class="card">
+          <div class="section-heading">
+            <div><h2>Linked households</h2><p class="muted">Split receipts with people of another household that uses the app. Ask someone there by email; an owner there accepts. Each side sees only the shared receipts' summary and what is owed.</p></div>
+            <span id="linked-count" class="muted"></span>
+          </div>
+          <form id="link-request-form" class="compact-form">
+            <label>Their email<input name="email" type="email" autocomplete="off" required /></label>
+            <div class="form-actions"><button class="primary" type="submit">Send link request</button></div>
+          </form>
+          <div id="linked-household-list" class="setting-list"></div>
         </section>
       </section>
     </main>
