@@ -1,4 +1,3 @@
-import unicodedata
 from uuid import UUID
 
 from sqlalchemy import select
@@ -6,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Merchant
+from app.services.text_normalization import normalize_label
 
 
 class MerchantAlreadyExistsError(Exception):
@@ -17,15 +17,11 @@ class MerchantNotFoundError(Exception):
 
 
 def normalize_merchant_name(name: str) -> str:
-    cleaned = " ".join(name.split())
-    return unicodedata.normalize("NFKC", cleaned).casefold()
+    return normalize_label(name)
 
 
 def normalize_merchant_address(address: str | None) -> str:
-    if not address:
-        return ""
-    cleaned = " ".join(address.split())
-    return unicodedata.normalize("NFKC", cleaned).casefold()
+    return normalize_label(address) if address else ""
 
 
 def create_merchant(

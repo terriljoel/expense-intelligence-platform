@@ -2,12 +2,16 @@ from calendar import monthrange
 from datetime import date, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import Receipt, RecurringExpense
 from app.schemas.recurring import RecurringExpenseWrite
 from app.services.receipt import add_receipt_item, create_receipt
+
+
+class RecurringExpenseNotFoundError(Exception):
+    """Raised when a template is missing or belongs to another household."""
 
 
 def list_templates(session: Session, household_id: UUID) -> list[RecurringExpense]:
@@ -33,13 +37,23 @@ def save_template(
         else RecurringExpense(household_id=household_id, created_by_user_id=user_id)
     )
     if template_id and (template is None or template.household_id != household_id):
-        raise LookupError
+        raise RecurringExpenseNotFoundError
     for key, value in data.model_dump().items():
         setattr(template, key, value)
     template.day_of_month = data.day_of_month or data.next_occurrence_date.day
     session.add(template)
     session.flush()
     return template
+
+
+def delete_template(session: Session, household_id: UUID, template_id: UUID) -> None:
+    """Delete a household's template; an unknown id is a no-op (DELETE is idempotent)."""
+    session.execute(
+        delete(RecurringExpense).where(
+            RecurringExpense.id == template_id,
+            RecurringExpense.household_id == household_id,
+        )
+    )
 
 
 def generate_due(

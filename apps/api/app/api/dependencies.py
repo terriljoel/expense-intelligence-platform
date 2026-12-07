@@ -90,10 +90,20 @@ def get_current_principal(
     return principal
 
 
+def is_household_admin(principal: CurrentPrincipal) -> bool:
+    """True for a household owner or a global administrator."""
+    return principal.role == "owner" or principal.is_global_admin
+
+
+def payment_scope_user_id(principal: CurrentPrincipal) -> UUID | None:
+    """User whose payment data the principal may see; None means everyone's."""
+    return None if is_household_admin(principal) else principal.user_id
+
+
 def require_household_admin(
     principal: CurrentPrincipal = Depends(get_current_principal),
 ) -> CurrentPrincipal:
-    if principal.role != "owner" and not principal.is_global_admin:
+    if not is_household_admin(principal):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Household owner or global administrator required",

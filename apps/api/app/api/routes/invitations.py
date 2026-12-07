@@ -1,7 +1,6 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -14,7 +13,7 @@ from app.api.dependencies import (
 )
 from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
-from app.models import AuthSession, Household, HouseholdMember, User, UserCredential
+from app.models import Household, HouseholdMember, User
 from app.schemas.household import (
     HouseholdResponse,
     HouseholdUpdate,
@@ -38,6 +37,7 @@ from app.services.invitation import (
     accept_existing_user_invitation,
     cancel_invitation,
     create_invitation,
+    email_has_account,
     list_members,
     list_pending_invitations,
     preview_invitation,
@@ -46,14 +46,16 @@ from app.services.household import (
     HouseholdMemberNotFoundError,
     HouseholdPermissionError,
     LastOwnerError,
+    PasswordLoginNotConfiguredError,
     SelfRemovalError,
     deactivate_member,
     get_household,
     leave_household,
+    reset_member_password,
     update_household,
     update_member_role,
 )
-from app.services.auth import SESSION_COOKIE_NAME, password_hash
+from app.services.auth import SESSION_COOKIE_NAME
 
 
 household_router = APIRouter(prefix="/household", tags=["household"])
@@ -167,13 +169,7 @@ def patch_household_member(
             status_code=status.HTTP_409_CONFLICT,
             detail="Promote another owner before changing the last owner",
         ) from exc
-    user = session.get(User, membership.user_id)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
-        )
-    return _member_response(membership=membership, user=user)
+    return _member_response(membership=membership, user=membership.user)
 
 
 @household_router.put(
@@ -186,24 +182,23 @@ def reset_household_member_password(
     principal: CurrentPrincipal = Depends(require_global_admin),
     session: Session = Depends(get_db_session),
 ) -> None:
-    membership = session.get(
-        HouseholdMember,
-        {"household_id": principal.household_id, "user_id": user_id},
-    )
-    if membership is None or not membership.is_active:
+    try:
+        reset_member_password(
+            session,
+            household_id=principal.household_id,
+            user_id=user_id,
+            password=payload.password,
+        )
+    except HouseholdMemberNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Active household member not found",
-        )
-    credential = session.get(UserCredential, user_id)
-    if credential is None:
+        ) from exc
+    except PasswordLoginNotConfiguredError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Password login is not configured for this member",
-        )
-    credential.password_hash = password_hash.hash(payload.password)
-    session.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
-    session.flush()
+        ) from exc
 
 
 @household_router.delete(
@@ -371,10 +366,7 @@ def post_invitation_preview(
         household_name=household.name,
         role=invitation.role,
         expires_at=invitation.expires_at,
-        existing_account=session.scalar(
-            select(User.id).where(func.lower(User.email) == invitation.email)
-        )
-        is not None,
+        existing_account=email_has_account(session, invitation.email),
     )
 
 

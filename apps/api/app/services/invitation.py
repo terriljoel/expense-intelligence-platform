@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 import secrets
 from uuid import UUID, uuid4
 
@@ -16,7 +15,7 @@ from app.models import (
     User,
     UserCredential,
 )
-from app.services.auth import password_hash
+from app.services.auth import hash_token, password_hash
 
 
 class InvitationConflictError(Exception):
@@ -27,8 +26,13 @@ class InvitationNotFoundError(Exception):
     """Raised when an invitation is missing, expired, or already accepted."""
 
 
-def _hash_token(token: str) -> str:
-    return sha256(token.encode("utf-8")).hexdigest()
+def _user_id_by_email(session: Session, email: str) -> UUID | None:
+    """Find an account by an already casefolded email."""
+    return session.scalar(select(User.id).where(func.lower(User.email) == email))
+
+
+def email_has_account(session: Session, email: str) -> bool:
+    return _user_id_by_email(session, email) is not None
 
 
 def create_invitation(
@@ -41,9 +45,7 @@ def create_invitation(
     invitation_hours: int,
 ) -> tuple[HouseholdInvitation, str]:
     normalized_email = email.strip().casefold()
-    existing_user_id = session.scalar(
-        select(User.id).where(func.lower(User.email) == normalized_email)
-    )
+    existing_user_id = _user_id_by_email(session, normalized_email)
     if existing_user_id is not None:
         existing_membership = session.get(
             HouseholdMember,
@@ -68,7 +70,7 @@ def create_invitation(
         household_id=household_id,
         email=normalized_email,
         role=role,
-        token_hash=_hash_token(token),
+        token_hash=hash_token(token),
         invited_by_user_id=invited_by_user_id,
         expires_at=now + timedelta(hours=invitation_hours),
     )
@@ -136,7 +138,7 @@ def preview_invitation(
         select(HouseholdInvitation, Household)
         .join(Household, Household.id == HouseholdInvitation.household_id)
         .where(
-            HouseholdInvitation.token_hash == _hash_token(token),
+            HouseholdInvitation.token_hash == hash_token(token),
             HouseholdInvitation.accepted_at.is_(None),
             HouseholdInvitation.expires_at > datetime.now(UTC),
         )
@@ -156,7 +158,7 @@ def accept_invitation(
     invitation = session.scalar(
         select(HouseholdInvitation)
         .where(
-            HouseholdInvitation.token_hash == _hash_token(token),
+            HouseholdInvitation.token_hash == hash_token(token),
             HouseholdInvitation.accepted_at.is_(None),
             HouseholdInvitation.expires_at > datetime.now(UTC),
         )
@@ -164,9 +166,7 @@ def accept_invitation(
     )
     if invitation is None:
         raise InvitationNotFoundError
-    if session.scalar(
-        select(User.id).where(func.lower(User.email) == invitation.email)
-    ) is not None:
+    if email_has_account(session, invitation.email):
         raise InvitationConflictError
     user = User(
         auth_subject=f"local:{uuid4()}",
@@ -202,7 +202,7 @@ def accept_existing_user_invitation(
     invitation = session.scalar(
         select(HouseholdInvitation)
         .where(
-            HouseholdInvitation.token_hash == _hash_token(token),
+            HouseholdInvitation.token_hash == hash_token(token),
             HouseholdInvitation.accepted_at.is_(None),
             HouseholdInvitation.expires_at > datetime.now(UTC),
         )

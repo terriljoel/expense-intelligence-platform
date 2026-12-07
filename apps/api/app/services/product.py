@@ -9,14 +9,11 @@ from sqlalchemy.orm import Session
 
 from app.models import Product, ProductAlias, Receipt, ReceiptItem
 from app.product_intelligence.contracts import ProductCandidate
+from app.services.receipt import ReceiptItemNotFoundError
 from app.services.text_normalization import normalize_product_name
 
 
 class ProductNotFoundError(Exception):
-    pass
-
-
-class ReceiptItemNotFoundError(Exception):
     pass
 
 

@@ -26,6 +26,7 @@ class IsolatedHousehold:
     seed: SeedResult
     image_dir: Path
     act_as: Callable[..., None]
+    add_member: Callable[..., UUID]
 
 
 @pytest.fixture
@@ -33,7 +34,8 @@ def isolated_household(tmp_path: Path) -> Generator[IsolatedHousehold, None, Non
     """A brand-new household with one owner, inside a rolled-back transaction.
 
     Use for tests that must not see or change the shared seeded household.
-    ``act_as(role, is_global_admin=...)`` switches the request principal.
+    ``act_as(role, is_global_admin=..., user_id=...)`` switches the request
+    principal; ``add_member(role)`` adds another user and returns its id.
     """
     with engine.connect() as connection:
         transaction = connection.begin()
@@ -55,14 +57,33 @@ def isolated_household(tmp_path: Path) -> Generator[IsolatedHousehold, None, Non
         image_dir = tmp_path / "receipt-images"
         settings = get_settings().model_copy(update={"receipt_image_dir": image_dir})
 
-        def act_as(role: str = "owner", *, is_global_admin: bool = False) -> None:
+        def act_as(
+            role: str = "owner",
+            *,
+            is_global_admin: bool = False,
+            user_id: UUID | None = None,
+        ) -> None:
             principal = CurrentPrincipal(
-                user_id=user.id,
+                user_id=user_id or user.id,
                 household_id=household.id,
                 role=role,
                 is_global_admin=is_global_admin,
             )
             app.dependency_overrides[get_current_principal] = lambda: principal
+
+        def add_member(role: str = "member") -> UUID:
+            member = User(
+                auth_subject=f"isolated-household-test:{uuid4()}",
+                email=f"{uuid4()}@example.test",
+                display_name="Isolated Test Member",
+            )
+            session.add(member)
+            session.flush()
+            session.add(
+                HouseholdMember(household_id=household.id, user_id=member.id, role=role)
+            )
+            session.flush()
+            return member.id
 
         def override_session() -> Generator[Session, None, None]:
             yield session
@@ -73,7 +94,14 @@ def isolated_household(tmp_path: Path) -> Generator[IsolatedHousehold, None, Non
         try:
             with TestClient(app) as client:
                 yield IsolatedHousehold(
-                    client, session, household.id, user.id, seed, image_dir, act_as
+                    client,
+                    session,
+                    household.id,
+                    user.id,
+                    seed,
+                    image_dir,
+                    act_as,
+                    add_member,
                 )
         finally:
             app.dependency_overrides.clear()

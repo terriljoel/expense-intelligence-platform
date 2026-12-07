@@ -94,7 +94,7 @@ def test_other_households_templates_are_hidden_and_protected(
 
     assert listed == []
     assert update.status_code == 404
-    assert delete.status_code == 204  # quirk: no error, but nothing is deleted
+    assert delete.status_code == 204  # intended (2026-12-07): idempotent, nothing deleted
     assert generated.json() == {"created": 0}
     isolated_household.session.expire_all()
     assert isolated_household.session.get(RecurringExpense, foreign.id) is not None
@@ -111,7 +111,7 @@ def test_delete_removes_template_and_unknown_id_still_returns_204(
 
     assert removed.status_code == 204
     assert client.get("/recurring-expenses").json() == []
-    # Current behaviour (audit P1): deleting an unknown id is not a 404.
+    # Intended (decision 2026-12-07): DELETE is idempotent, so an unknown id is 204.
     assert missing.status_code == 204
 
 

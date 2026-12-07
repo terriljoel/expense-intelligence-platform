@@ -29,6 +29,7 @@ from app.services.receipt_image_storage import (
     ReceiptImageStorageError,
 )
 from app.services.diagnostics import record_error
+from app.services.money import round_money
 
 
 ALLOWED_IMAGE_TYPES = {
@@ -158,7 +159,7 @@ def _parse_money(value: str) -> Decimal | None:
     else:
         compact = compact.replace(",", ".")
     try:
-        amount = Decimal(compact).quantize(Decimal("0.01"))
+        amount = round_money(Decimal(compact))
     except InvalidOperation:
         return None
     return amount if amount >= 0 else None

@@ -34,10 +34,10 @@ from app.services.barcode_decoder import (
     decode_barcode,
     validate_barcode_image,
 )
+from app.services.receipt import ReceiptItemNotFoundError
 from app.services.product import (
     ProductConflictError,
     ProductNotFoundError,
-    ReceiptItemNotFoundError,
     confirm_product_match,
     create_product,
     list_products,

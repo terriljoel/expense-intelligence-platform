@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.base import UpdateRequest
+from app.schemas.validators import normalize_currency_code
 
 
 class HouseholdResponse(BaseModel):
@@ -37,10 +38,7 @@ class HouseholdUpdate(UpdateRequest):
     def normalize_currency(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        cleaned = value.strip().upper()
-        if len(cleaned) != 3 or not cleaned.isalpha():
-            raise ValueError("Currency must be a three-letter code")
-        return cleaned
+        return normalize_currency_code(value)
 
 class MemberRoleUpdate(BaseModel):
     role: Literal["owner", "member"]

@@ -181,3 +181,58 @@ def test_payment_method_validation_and_scope_errors(
     assert invalid_last_four.status_code == 422
     assert empty_update.status_code == 422
     assert missing_method.status_code == 404
+
+
+def test_member_sees_only_own_payment_methods(isolated_household) -> None:
+    """Owners and global admins see every method; members see only their own."""
+    client = isolated_household.client
+    owner_card = create_card(client, name="Owner Visa", last_four="1111")
+    member_id = isolated_household.add_member()
+    isolated_household.act_as("member", user_id=member_id)
+    member_card = create_card(client, name="Member Visa", last_four="2222")
+
+    member_ids = {method["id"] for method in client.get("/payment-methods").json()}
+    assert member_card["id"] in member_ids
+    assert owner_card["id"] not in member_ids
+    owner_url = f"/payment-methods/{owner_card['id']}"
+    assert client.get(owner_url).status_code == 404
+    assert client.patch(owner_url, json={"name": "Taken"}).status_code == 404
+    assert client.post(f"{owner_url}/deactivate").status_code == 404
+    assert client.get(f"/payment-methods/{member_card['id']}").status_code == 200
+
+    for role, is_global_admin in [("owner", False), ("member", True)]:
+        isolated_household.act_as(role, is_global_admin=is_global_admin)
+        ids = {method["id"] for method in client.get("/payment-methods").json()}
+        assert {owner_card["id"], member_card["id"]} <= ids
+        assert client.get(f"/payment-methods/{member_card['id']}").status_code == 200
+
+
+def test_member_cannot_use_or_change_owner_receipt_payments(
+    isolated_household,
+) -> None:
+    client = isolated_household.client
+    owner_card = create_card(client, name="Owner Visa", last_four="3333")
+    receipt = client.post(
+        "/receipts",
+        json={"purchase_date": "2026-07-22", "currency": "EUR", "stated_total": "8.50"},
+    )
+    assert receipt.status_code == 201
+    payments_url = f"/receipts/{receipt.json()['id']}/payments"
+    payment = client.post(
+        payments_url, json={"payment_method_id": owner_card["id"], "amount": "8.50"}
+    )
+    assert payment.status_code == 201
+    payment_url = f"{payments_url}/{payment.json()['id']}"
+
+    member_id = isolated_household.add_member()
+    isolated_household.act_as("member", user_id=member_id)
+    reuse = client.post(
+        payments_url, json={"payment_method_id": owner_card["id"], "amount": "1.00"}
+    )
+    assert reuse.status_code == 404
+    assert client.patch(payment_url, json={"amount": "1.00"}).status_code == 404
+    assert client.delete(payment_url).status_code == 404
+
+    isolated_household.act_as("member", user_id=member_id, is_global_admin=True)
+    assert client.patch(payment_url, json={"amount": "7.00"}).status_code == 200
+    assert client.delete(payment_url).status_code == 204

@@ -33,20 +33,23 @@
 - `app/integrations/azure/`: Blob storage and Document Intelligence.
 
 ## Preferred helpers (use these; do not add another)
-- Owner/admin authorization: `require_household_admin` in `app/api/dependencies.py`. Do **not** copy `_payment_scope` (receipts) or `_visible_user_id` (payment_methods).
+- Owner/admin authorization, all in `app/api/dependencies.py`: the `require_household_admin` dependency (403 otherwise), the `is_household_admin(principal)` predicate, and `payment_scope_user_id(principal)` for "owner/admin sees all, a member sees only their own". Don't re-implement the owner check in routes.
 - Current user and household: `get_current_principal` → `CurrentPrincipal`.
 - Session cookie flags: `session_cookie_secure(request, settings)`. Client scheme: `request_scheme(request)`. Both are in `app/api/dependencies.py`.
-- Text normalization: `app/services/text_normalization.normalize_text`.
-- Token hashing and password hashing: `app/services/auth.py`.
+- Text normalization, all in `app/services/text_normalization.py`: `normalize_text` for fuzzy comparison (strips punctuation; products, receipt items); `normalize_label` for stored identity keys that keep punctuation (merchant name/address). They differ on purpose: merchant keys are persisted and unique, so don't switch them. `duplicate_receipt.normalize_receipt_number` (a-z0-9 only) is a third, separate key.
+- Email and currency-code normalisation in schemas: `app/schemas/validators.py` (`normalize_email`, `normalize_currency_code`), called from `field_validator`s.
+- Token hashing and password hashing: `hash_token` and the `password_hash` instance in `app/services/auth.py`. Don't create another `PasswordHash` in app code.
+- Member password reset (global admin): `reset_member_password` in `app/services/household.py`.
 - Audit trail: `record_audit_event`, as used in `app/services/receipt.py`.
-- Not-found errors: raise the exception defined in the owning service module. Duplicates in `services/receipt.py` and `services/product.py` are deprecated.
+- Not-found errors: raise and catch the exception defined in the owning service module (`MerchantNotFoundError` in `merchant`, `ReceiptItemNotFoundError` in `receipt`, `CaptureNotFoundError` in `receipt_capture`). Import it from there; don't define a local copy.
 
 ## Conventions
 - Tests that create, change or delete data use the `isolated_household` fixture (`tests/households.py`): a new household in a rolled-back transaction, with `act_as(role)` to switch the principal. Don't write another fixture like it.
 - Transactions: one per request (`db/session.py`). Services `flush()`; they never `commit()`. The early commit in `services/maintenance.py` is deliberate: it makes the deletion durable before images are removed. No database work may follow it, and `test_reset_succeeds_through_the_real_request_session` guards that. Don't copy the pattern elsewhere.
 - Routes are sync `def`. Do not add `async def` handlers that call the sync session.
-- Errors: typed service exceptions, not bare `LookupError` (as `recurring` does).
-- Money is `Decimal`, rounded to 0.01. There is no shared helper yet (audit X6).
+- Errors: typed service exceptions (e.g. `RecurringExpenseNotFoundError`), never bare `LookupError`.
+- `DELETE /recurring-expenses/{id}` returns 204 for an unknown id on purpose (idempotent; decision 2026-12-07).
+- Money is `Decimal`, rounded to 0.01 with `round_money` (`app/services/money.py`; default ROUND_HALF_EVEN). Don't inline `quantize(Decimal("0.01"))`.
 
 ## Dependencies
 - Prefer the stdlib or existing deps. A new dependency must be verified on PyPI, pinned to an exact version, and explained to the user.

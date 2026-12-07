@@ -1,14 +1,18 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentPrincipal, get_current_principal
 from app.db.session import get_db_session
-from app.models import RecurringExpense
 from app.schemas.recurring import RecurringExpenseResponse, RecurringExpenseWrite
-from app.services.recurring import generate_due, list_templates, save_template
+from app.services.recurring import (
+    RecurringExpenseNotFoundError,
+    delete_template,
+    generate_due,
+    list_templates,
+    save_template,
+)
 
 
 router = APIRouter(prefix="/recurring-expenses", tags=["recurring expenses"])
@@ -44,7 +48,7 @@ def update(
         return save_template(
             session, principal.household_id, principal.user_id, payload, template_id
         )
-    except LookupError as exc:
+    except RecurringExpenseNotFoundError as exc:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "Recurring expense not found"
         ) from exc
@@ -56,12 +60,7 @@ def remove(
     principal: CurrentPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
 ):
-    session.execute(
-        delete(RecurringExpense).where(
-            RecurringExpense.id == template_id,
-            RecurringExpense.household_id == principal.household_id,
-        )
-    )
+    delete_template(session, principal.household_id, template_id)
 
 
 @router.post("/generate-due", status_code=status.HTTP_200_OK)

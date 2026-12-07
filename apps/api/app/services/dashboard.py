@@ -20,6 +20,7 @@ from app.schemas.dashboard import (
     DashboardSpendPoint,
     DashboardTrendPoint,
 )
+from app.services.money import round_money
 
 
 ZERO = Decimal("0.00")
@@ -30,7 +31,7 @@ def _next_month(year: int, month: int) -> date:
 
 
 def _money(value: object) -> Decimal:
-    return Decimal(value or 0).quantize(Decimal("0.01"))
+    return round_money(Decimal(value or 0))
 
 
 def _merchant_rows(
