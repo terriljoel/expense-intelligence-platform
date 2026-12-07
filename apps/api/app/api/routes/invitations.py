@@ -31,6 +31,7 @@ from app.schemas.invitation import (
     InvitationResponse,
     InvitationTokenRequest,
 )
+from app.services.household_link import linked_people_households
 from app.services.invitation import (
     InvitationConflictError,
     InvitationNotFoundError,
@@ -129,13 +130,15 @@ def get_household_members(
     principal: CurrentPrincipal = Depends(get_current_principal),
     session: Session = Depends(get_db_session),
 ) -> list[HouseholdMemberResponse]:
+    linked_households = linked_people_households(session, principal.household_id)
     return [
         HouseholdMemberResponse(
             user_id=user.id,
-            email=user.email,
+            email=None if membership.role == "linked" else user.email,
             display_name=user.display_name,
             role=membership.role,
             joined_at=membership.joined_at,
+            linked_household_name=linked_households.get(user.id),
         )
         for membership, user in list_members(
             session, household_id=principal.household_id

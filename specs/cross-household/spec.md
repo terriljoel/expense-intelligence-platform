@@ -29,11 +29,11 @@ Each receipt stays in the household that recorded it, and so does its ledger. Th
 | X4 | Keep links current | WHEN someone joins, leaves or is removed from a linked household THE SYSTEM SHALL add or deactivate their `linked` memberships in the linked households. Guests are never linked | `tests/test_household_links_api.py` |
 | X5 | Unlink | WHEN an owner or admin of either household unlinks THE SYSTEM SHALL deactivate the `linked` memberships both ways. Past splits, balances and settle-ups stay, and settle-ups remain possible; new splits with those people are refused | `tests/test_household_links_api.py` |
 | X6 | No access through a link | A `linked` membership SHALL never become the current household (login, household switcher, `X-Household` choice): such a request gets 403/404. It never appears in the switcher and cannot be invited, promoted or given a password reset | `tests/test_household_link_access.py` |
-| X7 | Split with linked people | WHEN a split is set (line or whole bill) THE SYSTEM SHALL accept active linked people as beneficiaries, like members; `GET /household/members` lists them with `role = "linked"` and their household's name | tbd |
-| X8 | Payers stay local | Linked people SHALL NOT be recorded as payers (422). If they paid, they record the receipt in their own household | tbd |
-| X9 | Balances, my side | `GET /balances` SHALL include linked people like guests (paid, share, net, marked with their household); the nets per currency still sum to 0 | tbd |
-| X10 | Balances, their side | `GET /balances` SHALL also return, per linked household and currency, the net of each of this household's people in that household's ledger, and who they settle with there (the people with the opposite sign) | tbd |
-| X11 | Settle up across | WHEN one of the two parties, or an owner/admin of either household, records a settle-up between a person of this household and a person of a linked household THE SYSTEM SHALL store it in the ledger of the household where the debt arose and audit it there. Both sides see it | tbd |
+| X7 | Split with linked people | WHEN a split is set (line or whole bill) THE SYSTEM SHALL accept active linked people as beneficiaries, like members; `GET /household/members` lists them with `role = "linked"` and their household's name | `tests/test_cross_household_balances.py` |
+| X8 | Payers stay local | Linked people SHALL NOT be recorded as payers (422). If they paid, they record the receipt in their own household | `tests/test_cross_household_balances.py` |
+| X9 | Balances, my side | `GET /balances` SHALL include linked people like guests (paid, share, net, marked with their household); the nets per currency still sum to 0 | `tests/test_cross_household_balances.py` |
+| X10 | Balances, their side | `GET /balances/linked` (a separate endpoint, so `/balances` keeps its shape) SHALL return, per linked household and currency, the net of each of this household's people in that household's ledger, and who they settle with there (the people with the opposite sign) | `tests/test_cross_household_balances.py` |
+| X11 | Settle up across | WHEN one of the two parties, or an owner/admin of either household, records a settle-up between a person of this household and a person of a linked household THE SYSTEM SHALL store it in the ledger of the household where the debt arose and audit it there. Both sides see it | `tests/test_cross_household_balances.py` |
 | X12 | Shared receipts | `GET /shared-receipts` SHALL list the approved receipts of linked households that have a share for one of this household's people: merchant name, date, category, total, currency, who paid, and every share with name and household. It SHALL NOT expose lines, payment methods, images or notes. Drafts of the other household are not shown | tbd |
 | X13 | Dashboard | THE dashboard (household and person views) SHALL count this household's people's shares of linked households' approved receipts, by that receipt's date, category and merchant name. The household view SHALL exclude linked people's shares of this household's receipts. With no links, the dashboard is unchanged | tbd |
 | X14 | Isolation | Households that are not linked SHALL see nothing of each other (404/422). After unlinking, each side keeps seeing only the history the link already produced | tbd |
@@ -70,3 +70,6 @@ Each receipt stays in the household that recorded it, and so does its ledger. Th
 
 ## Open questions
 - [x] X1–X16 and the dashboard assumption approved by the user 2026-12-07.
+
+## Proposed follow-ups (not in this feature)
+- Deleting a cross-household settle-up from the other household's side. Today it is deleted in the ledger's household (by its recorder there or an owner).

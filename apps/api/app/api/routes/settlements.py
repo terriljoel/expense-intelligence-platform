@@ -13,6 +13,7 @@ from app.api.dependencies import (
 from app.db.session import get_db_session
 from app.schemas.settlement import (
     CurrencyBalanceResponse,
+    LinkedBalanceResponse,
     SettlementCreate,
     SettlementResponse,
 )
@@ -20,9 +21,10 @@ from app.services.settlement import (
     SettlementForbiddenError,
     SettlementNotFoundError,
     SettlementValidationError,
-    create_settlement,
     delete_settlement,
     household_balances,
+    linked_balances,
+    record_settlement,
     list_settlements,
 )
 
@@ -37,6 +39,17 @@ def get_balances(
     return [
         CurrencyBalanceResponse.model_validate(balance)
         for balance in household_balances(session, household_id=principal.household_id)
+    ]
+
+
+@router.get("/balances/linked", response_model=list[LinkedBalanceResponse])
+def get_linked_balances(
+    principal: CurrentPrincipal = Depends(get_current_principal),
+    session: Session = Depends(get_db_session),
+) -> list[LinkedBalanceResponse]:
+    return [
+        LinkedBalanceResponse.model_validate(balance)
+        for balance in linked_balances(session, household_id=principal.household_id)
     ]
 
 
@@ -62,9 +75,10 @@ def post_settlement(
     session: Session = Depends(get_db_session),
 ) -> SettlementResponse:
     try:
-        settlement = create_settlement(
+        settlement = record_settlement(
             session,
             household_id=principal.household_id,
+            ledger_household_id=payload.ledger_household_id,
             actor_user_id=principal.user_id,
             actor_is_admin=is_household_admin(principal),
             from_user_id=payload.from_user_id,

@@ -65,6 +65,56 @@ def linked_household_ids(session: Session, household_id: UUID) -> list[UUID]:
     ]
 
 
+def ever_linked_household_ids(session: Session, household_id: UUID) -> list[UUID]:
+    """Households linked to this one now or before (their history stays, X5)."""
+    rows = session.execute(
+        select(
+            HouseholdLink.requester_household_id, HouseholdLink.target_household_id
+        ).where(
+            HouseholdLink.status.in_(("accepted", "unlinked")),
+            or_(
+                HouseholdLink.requester_household_id == household_id,
+                HouseholdLink.target_household_id == household_id,
+            ),
+        )
+    ).all()
+    others = {
+        target if requester == household_id else requester
+        for requester, target in rows
+        if target is not None
+    }
+    return sorted(others)
+
+
+def linked_people_households(session: Session, household_id: UUID) -> dict[UUID, str]:
+    """For each linked person of this household: the name of their own household."""
+    others = ever_linked_household_ids(session, household_id)
+    if not others:
+        return {}
+    linked = set(
+        session.scalars(
+            select(HouseholdMember.user_id).where(
+                HouseholdMember.household_id == household_id,
+                HouseholdMember.role == LINKED_ROLE,
+            )
+        )
+    )
+    result: dict[UUID, str] = {}
+    rows = session.execute(
+        select(HouseholdMember.user_id, Household.name)
+        .join(Household, Household.id == HouseholdMember.household_id)
+        .where(
+            HouseholdMember.household_id.in_(others),
+            HouseholdMember.user_id.in_(linked),
+            HouseholdMember.role.in_(ACCESS_ROLES),
+        )
+        .order_by(HouseholdMember.is_active.desc(), Household.name)
+    )
+    for user_id, name in rows:
+        result.setdefault(user_id, name)
+    return result
+
+
 def sync_linked_memberships(session: Session, household_id: UUID) -> None:
     """Make this household's `linked` memberships match its accepted links (X3-X5).
 
