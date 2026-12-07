@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from app.schemas.base import UpdateRequest
+from app.schemas.split import BillSplitInputResponse, ItemShareResponse
 
 ExpenseCategory = Literal[
     "groceries",
@@ -117,6 +118,8 @@ class ReceiptResponse(BaseModel):
     voided_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    split_type: str | None = None
+    bill_split: list[BillSplitInputResponse] = []
 
 
 ReceiptLineType = Literal[
@@ -189,6 +192,8 @@ class ReceiptItemResponse(BaseModel):
     line_total: Decimal
     created_at: datetime
     updated_at: datetime
+    split_type: str | None = None
+    shares: list[ItemShareResponse] = []
 
 
 class ReceiptItemUpdate(UpdateRequest):
@@ -251,7 +256,8 @@ class AuditEventResponse(BaseModel):
     id: UUID
     sequence_number: int
     actor_user_id: UUID
-    receipt_id: UUID
+    receipt_id: UUID | None
+    settlement_id: UUID | None = None
     event_type: str
     event_data: dict[str, Any]
     created_at: datetime

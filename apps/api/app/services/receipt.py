@@ -4,7 +4,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import exists, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
     AuditEvent,
@@ -112,12 +112,28 @@ def _validate_item_amount(line_type: str, line_total: Decimal) -> None:
         raise ReceiptItemAmountError
 
 
+def _resync_splits(
+    session: Session,
+    *,
+    receipt: Receipt,
+    item: ReceiptItem | None,
+    actor_user_id: UUID,
+) -> None:
+    # Imported here: app.services.split imports this module.
+    from app.services.split import resync_after_line_change
+
+    resync_after_line_change(
+        session, receipt=receipt, item=item, actor_user_id=actor_user_id
+    )
+
+
 def record_audit_event(
     session: Session,
     *,
     household_id: UUID,
     actor_user_id: UUID,
-    receipt_id: UUID,
+    receipt_id: UUID | None = None,
+    settlement_id: UUID | None = None,
     event_type: str,
     event_data: dict[str, object] | None = None,
 ) -> AuditEvent:
@@ -125,6 +141,7 @@ def record_audit_event(
         household_id=household_id,
         actor_user_id=actor_user_id,
         receipt_id=receipt_id,
+        settlement_id=settlement_id,
         event_type=event_type,
         event_data=event_data or {},
     )
@@ -348,7 +365,7 @@ def get_receipt(
     return receipt
 
 
-def _get_editable_receipt(
+def get_editable_receipt(
     session: Session,
     *,
     household_id: UUID,
@@ -373,7 +390,7 @@ def update_receipt(
     actor_user_id: UUID,
     changes: dict[str, object],
 ) -> Receipt:
-    receipt = _get_editable_receipt(
+    receipt = get_editable_receipt(
         session, household_id=household_id, receipt_id=receipt_id
     )
 
@@ -440,7 +457,7 @@ def add_receipt_item(
     line_total: Decimal,
 ) -> ReceiptItem:
     _validate_item_amount(line_type, line_total)
-    _get_editable_receipt(
+    receipt = get_editable_receipt(
         session, household_id=household_id, receipt_id=receipt_id
     )
 
@@ -481,6 +498,7 @@ def add_receipt_item(
             "line_total": str(item.line_total),
         },
     )
+    _resync_splits(session, receipt=receipt, item=item, actor_user_id=actor_user_id)
     return item
 
 
@@ -503,6 +521,7 @@ def list_receipt_items(
                 ReceiptItem.household_id == household_id,
             )
             .order_by(ReceiptItem.position)
+            .options(selectinload(ReceiptItem.shares))
         )
     )
 
@@ -537,7 +556,7 @@ def update_receipt_item(
     actor_user_id: UUID,
     changes: dict[str, object],
 ) -> ReceiptItem:
-    _get_editable_receipt(
+    receipt = get_editable_receipt(
         session, household_id=household_id, receipt_id=receipt_id
     )
     item = get_receipt_item(
@@ -606,6 +625,10 @@ def update_receipt_item(
                 "changes": changed_fields,
             },
         )
+    if "line_total" in changed_fields:
+        _resync_splits(
+            session, receipt=receipt, item=item, actor_user_id=actor_user_id
+        )
     return item
 
 
@@ -617,7 +640,7 @@ def remove_receipt_item(
     item_id: UUID,
     actor_user_id: UUID,
 ) -> None:
-    _get_editable_receipt(
+    receipt = get_editable_receipt(
         session, household_id=household_id, receipt_id=receipt_id
     )
     item = get_receipt_item(
@@ -644,6 +667,7 @@ def remove_receipt_item(
         event_type="item_removed",
         event_data=snapshot,
     )
+    _resync_splits(session, receipt=receipt, item=None, actor_user_id=actor_user_id)
 
 
 def add_receipt_payment(
@@ -655,7 +679,7 @@ def add_receipt_payment(
     payment_method_id: UUID,
     amount: Decimal,
 ) -> ReceiptPayment:
-    _get_editable_receipt(
+    get_editable_receipt(
         session, household_id=household_id, receipt_id=receipt_id
     )
 
@@ -758,7 +782,7 @@ def update_receipt_payment(
     actor_user_id: UUID,
     changes: dict[str, object],
 ) -> ReceiptPayment:
-    _get_editable_receipt(
+    get_editable_receipt(
         session, household_id=household_id, receipt_id=receipt_id
     )
     payment = get_receipt_payment(
@@ -819,7 +843,7 @@ def remove_receipt_payment(
     user_id: UUID | None,
     actor_user_id: UUID,
 ) -> None:
-    _get_editable_receipt(
+    get_editable_receipt(
         session, household_id=household_id, receipt_id=receipt_id
     )
     payment = get_receipt_payment(
@@ -880,6 +904,7 @@ def list_receipts(
     return list(
         session.scalars(
             statement.order_by(Receipt.purchase_date.desc(), Receipt.created_at.desc())
+            .options(selectinload(Receipt.bill_split))
             .limit(limit)
             .offset(offset)
         )
@@ -971,7 +996,7 @@ def approve_receipt(
     receipt_id: UUID,
     actor_user_id: UUID,
 ) -> Receipt:
-    receipt = _get_editable_receipt(
+    receipt = get_editable_receipt(
         session, household_id=household_id, receipt_id=receipt_id
     )
 
