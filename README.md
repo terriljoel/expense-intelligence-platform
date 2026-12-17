@@ -14,6 +14,12 @@ computer. Images stay in private local storage, OCR runs through local
 Tesseract, and detected values are always shown for review before a draft is
 created.
 
+## Hosting
+
+The live version runs on my home server and is only reachable over Tailscale.
+Why it moved off Azure, and how releases and backups work, is in
+[docs/self-hosting.md](docs/self-hosting.md).
+
 ## Start the application
 
 Run these commands from the project root.
@@ -175,9 +181,9 @@ Member removal deactivates access and revokes that household's sessions.
 Historical receipts, income, payments, and audit records remain visible with
 the original person's display name.
 
-Phone access currently uses plain HTTP on the private Wi-Fi network. Do not
-expose port 8000 to the public internet. Before internet deployment, add HTTPS,
-set `SESSION_COOKIE_SECURE=true`, and add login rate limiting.
+In this local setup the phone uses plain HTTP on the private Wi-Fi network, so
+don't expose port 8000 to the internet. The hosted version gets HTTPS from
+Tailscale and sets `SESSION_COOKIE_SECURE=true` (see [docs/self-hosting.md](docs/self-hosting.md)).
 
 ## Run checks
 

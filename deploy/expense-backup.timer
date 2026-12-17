@@ -1,0 +1,10 @@
+# Weekly, Sunday 02:30; Persistent runs a missed backup after the server starts.
+[Unit]
+Description=Weekly Expense Intelligence database backup
+
+[Timer]
+OnCalendar=Sun *-*-* 02:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

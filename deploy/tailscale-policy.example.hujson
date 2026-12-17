@@ -1,7 +1,7 @@
-// Example tailnet policy for the self-hosted app (spec SH4, SH6).
-// Paste into the Tailscale admin console > Access controls, adapt, and use
-// "Preview rules" to check each case before saving. Replaces the default
-// allow-all policy, so keep the first rule or your own devices lose access.
+// Tailnet policy for the self-hosted app (spec SH4, SH6), as applied 2026-12-17.
+// Paste into the Tailscale admin console > Access controls > JSON editor.
+// Replaces the default allow-all grant, so keep the first grant or your own
+// devices lose access. Tagged devices are not members: give them a grant too.
 {
   "hosts": {
     // server-nazareth's Tailscale address (tailscale ip -4).
@@ -13,18 +13,18 @@
     "tag:ci": ["autogroup:admin"],
   },
 
-  "acls": [
+  "grants": [
     // Your own logged-in devices: everything, as before.
-    {"action": "accept", "src": ["autogroup:member"], "dst": ["*:*"]},
+    {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
 
     // People you share server-nazareth with: the app over HTTPS only.
-    {"action": "accept", "src": ["autogroup:shared"], "dst": ["server-nazareth:443"]},
+    {"src": ["autogroup:shared"], "dst": ["server-nazareth"], "ip": ["tcp:443"]},
 
     // CI runners: SSH to the server only, for deploy.sh.
-    {"action": "accept", "src": ["tag:ci"], "dst": ["server-nazareth:22"]},
+    {"src": ["tag:ci"], "dst": ["server-nazareth"], "ip": ["tcp:22"]},
   ],
 
   "tests": [
-    {"src": "tag:ci", "accept": ["server-nazareth:22"], "deny": ["server-nazareth:443", "server-nazareth:5432"]},
+    {"src": "tag:ci", "accept": ["server-nazareth:22"], "deny": ["server-nazareth:443", "server-nazareth:8000"]},
   ],
 }

@@ -1,60 +1,65 @@
 # GitHub CI/CD setup
 
-The workflow `.github/workflows/pipeline.yml` tests every pull request and push.
-After a successful test run on `main`, it migrates Neon, publishes a versioned
-container image to Azure Container Registry (ACR), and deploys that exact image
-to Azure Web App.
+The workflow `.github/workflows/pipeline.yml` (*Test and deploy*) tests every
+pull request and every push to `main` and `release`. Only `release` deploys:
 
-## GitHub environment
-
-In the repository, open **Settings → Environments → New environment** and create
-an environment named `production`. Add an approval rule if you want each
-production deployment to wait for manual approval.
-
-## Repository variables
-
-Open **Settings → Secrets and variables → Actions → Variables** and add:
-
-| Variable | Example | Meaning |
-|---|---|---|
-| `ACR_LOGIN_SERVER` | `azdockerregistry.azurecr.io` | ACR login server, without `https://` |
-| `ACR_REPOSITORY` | `expense-intelligence-api` | Container repository name |
-| `AZURE_WEBAPP_NAME` | `expense-intelligence-app` | Azure resource name, not its URL |
-
-## Repository secrets
-
-On the **Secrets** tab add:
-
-| Secret | Where to obtain it |
+| Event | What runs |
 |---|---|
-| `NEON_DATABASE_URL` | Neon connection string using `postgresql+psycopg://` and `sslmode=require` |
-| `ACR_USERNAME` | ACR → Access keys → Username |
-| `ACR_PASSWORD` | ACR → Access keys → Password 1 or Password 2 |
-| `AZURE_WEBAPP_PUBLISH_PROFILE` | Web App → Overview → Download publish profile; paste the entire XML file |
+| PR, or push to `main` | tests (ruff, migrations, pytest on Postgres 18, image build) |
+| push to `release` (merging a `main` → `release` PR) | tests, then build, push to GHCR, deploy to server-nazareth, git tag |
+| **Run workflow** with a `version` | redeploys that existing release without building (rollback) |
 
-Application runtime settings such as OCR keys, storage configuration, session
-security, and the GitHub Models token remain in **Azure Web App → Environment
-variables**. They are not build arguments and must never be committed.
+Server side and day-to-day operation: `docs/self-hosting.md`.
 
-## First run
+## Versions
 
-1. Rotate any credential that has previously appeared in a local JSON file,
-   terminal output, screenshot, or commit.
-2. Add all variables and secrets above.
-3. Open **Actions → Test and deploy → Run workflow** to test the configuration.
-4. Merging into `main` runs the tests but does **not** deploy. To release,
-   push a version tag from `main`, which tests, migrates Neon and deploys:
+The version is the first `vX.Y.Z` in the merge commit message, which includes
+the release PR's title. Without one, the latest tag's patch number goes up by
+one (`v0.2.1` → `v0.2.2`). The run fails before building if that tag exists
+or isn't newer than the latest. The image is
+`ghcr.io/terriljoel/expense-intelligence:<version>`; the package is public,
+like the repo, and holds no secrets (they live in `app.env` on the server).
 
-   ```bash
-   git checkout main && git pull
-   git tag v1.4.0 && git push origin v1.4.0
-   ```
+## Branch `release`
 
-   Or open **Actions → Test and deploy → Run workflow** on `main` to deploy
-   the current `main` without a tag (the image is tagged `sha-<commit>`).
-   For an extra safeguard, add yourself as a required reviewer under
-   **Settings → Environments → production**; every deploy then waits for
-   your approval.
+Created from `main`. **Settings → Rules → Rulesets**, a branch ruleset for
+`release`: restrict deletions, block force pushes, require a pull request,
+require the status check `test`.
 
-The Neon migration step runs `alembic upgrade head`. It changes the schema only;
-it does not seed users, purge data, or deploy a PostgreSQL server.
+## Environment `production`
+
+**Settings → Environments → production.** Deployment branches: `release`.
+Only the deploy job uses it.
+
+| Secret | Value |
+|---|---|
+| `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` | Tailscale → Settings → Trust credentials → OAuth, scope *Keys → Auth Keys: Write*, tag `tag:ci` |
+| `DEPLOY_SSH_KEY` | private half of the deploy key (`pbcopy < deploy_key`); the public half is in the server's `authorized_keys` |
+| `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 100.112.110.21`, without the `#` line |
+
+| Variable | Value |
+|---|---|
+| `DEPLOY_HOST` | `100.112.110.21` |
+
+Workflow permissions (Settings → Actions → General) stay at the read-only
+default; the deploy job asks for `contents: write` (tag) and `packages: write`
+(GHCR) itself.
+
+## Tailscale
+
+The tailnet policy needs `tag:ci` in `tagOwners` and a grant from `tag:ci` to
+the server's port 22 only; see `deploy/tailscale-policy.example.hujson`. The
+runner joins as an ephemeral node and is removed after the job.
+
+## Rotating credentials
+
+- Deploy key: new pair, update `DEPLOY_SSH_KEY` and the server's `authorized_keys`.
+- Tailscale: revoke the OAuth credential, make a new one, update both secrets.
+- Paste secrets straight from their source into GitHub, never through chat,
+  screenshots or an editor tab.
+
+## Left over from Azure
+
+The old `production` secrets and variables (`NEON_DATABASE_URL`, `ACR_*`,
+`AZURE_WEBAPP_*`) are unused. Delete them when the Azure fallback ends
+(after 2026-12-31).

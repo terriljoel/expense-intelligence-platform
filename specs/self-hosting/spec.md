@@ -1,6 +1,6 @@
 # Spec: Self-hosting on the OMV server
 
-Status: Approved (2026-12-17)   ·   Owner: Terril   ·   Date: 2026-12-16
+Status: Implemented (2026-12-17)   ·   Owner: Terril   ·   Date: 2026-12-16
 
 ## Problem & goal
 Production runs on the Azure Web App free tier with the database on Neon's free tier. Both sleep when idle, so the first request after a break takes tens of seconds. We will move the app **and** its database to the owner's OpenMediaVault server, reachable only over Tailscale. Releases move to a `release` branch: `main` stays the development branch, and merging `main` into `release` deploys.
@@ -18,8 +18,8 @@ Production runs on the Azure Web App free tier with the database on Neon's free 
 - Access is through **Tailscale only**: `tailscale serve` for HTTPS at `https://server-nazareth.tailbc5159.ts.net`, no Funnel, other people through node sharing. (MAC filtering was ruled out because MAC addresses don't cross the internet.)
 - The **repo stays public**. Deploys use a GitHub-hosted runner that joins the tailnet for the length of the job. No self-hosted runner.
 - **Cutover:** a short planned downtime. Azure and Neon stay idle for 2 weeks as a fallback.
-- **Disks:** the live Postgres data is in the plain folder `/var/lib/expense-intelligence/pgdata` on the system SSD (`sdc2`, `/`; deliberately not an OMV shared folder, so it can never be shared by accident), mounted at `/var/lib/postgresql` (the Postgres 18 image keeps data in `18/docker` below it). Nightly dumps go to shared folder `db_backups` on the HDD (`sda1`, 931 GB). Docker storage and the compose files (`docker`, `appdata`) are on the HDD. The NTFS disk `sdb` is not used.
-- **Backups** are local (on the other disk) for now; offsite copies are a follow-up.
+- **Disks:** the live Postgres data is in the plain folder `/var/lib/expense-intelligence/pgdata` on the system SSD (`sdc2`, `/`; deliberately not an OMV shared folder, so it can never be shared by accident), mounted at `/var/lib/postgresql` (the Postgres 18 image keeps data in `18/docker` below it). Weekly dumps go to shared folder `db_backups` on the HDD (`sda1`, 931 GB). Docker storage and the compose files (`docker`, `appdata`) are on the HDD. The NTFS disk `sdb` is not used.
+- **Backups** are local (on the other disk) for now; offsite copies are a follow-up. Weekly, not nightly (decision 2026-12-17): the owner accepts losing up to a week of entries.
 - Receipt images **stay in Azure Blob storage**, and OCR stays on Azure Document Intelligence.
 
 ## Requirements & acceptance criteria
@@ -33,7 +33,7 @@ Production runs on the Azure Web App free tier with the database on Neon's free 
 | SH6 | The CI network path is minimal | `tag:ci` SHALL reach only the server's port 22; the SSH key of a `deploy` user (not in the `docker` group) SHALL be limited by `command=` in `authorized_keys` to `sudo -n /usr/local/sbin/expense-deploy <ref>`, sudo SHALL allow that one root-owned script only, and the script SHALL reject any argument that is not `vX.Y.Z` or `sha-<12 hex>` | manual: an SSH attempt with another command is refused |
 | SH7 | Rollback | WHEN the workflow is run manually with `version=vX.Y.Z` (an existing tag) THE SYSTEM SHALL deploy that image without building it (the migration step is a no-op on the same Alembic head and fails safely across one) | manual: roll back to the previous tag and forward again |
 | SH8 | Data moved from Neon without loss | WHEN the runbook cutover is done THE SYSTEM SHALL show `alembic current` = head and equal row counts for every table on Neon and the server, and an existing user SHALL log in and open a receipt image | manual: runbook step 5, count script |
-| SH9 | Nightly local backups | WHEN 02:30 passes THE SYSTEM SHALL write `pg_dump -Fc` to `db_backups` on the HDD (a different disk from `pgdata`), keep 14 days, and a restore into a scratch database SHALL succeed once | manual: timer status and a restore test |
+| SH9 | Weekly local backups | WHEN Sunday 02:30 passes THE SYSTEM SHALL write `pg_dump -Fc` to `db_backups` on the HDD (a different disk from `pgdata`), keep the newest 14, and a restore into a scratch database SHALL succeed once | manual: timer status and a restore test |
 | SH11 | Tests run on the production Postgres major | WHEN CI or `scripts/test-local.sh` runs THE SYSTEM SHALL use `postgres:18-alpine` | CI run, `scripts/test-local.sh` |
 | SH10 | Docs match reality | `docs/self-hosting.md` (runbook), `docs/GITHUB_CICD.md` and the AGENTS.md "Gotchas" SHALL describe the new deploy; the Azure and Neon steps SHALL be removed from `pipeline.yml` | review |
 
@@ -63,7 +63,7 @@ Production runs on the Azure Web App free tier with the database on Neon's free 
 ## Open questions
 - [x] Neon's Postgres major version: 18.7 (answered 2026-12-17).
 - [x] Tailnet: `tailbc5159.ts.net` (answered 2026-12-17).
-- [x] `tailscale serve` sends `X-Forwarded-Proto: https` and the original host (2026-12-17 smoke test: same-origin POST reached auth with 401; foreign and `http://` origins got 403). The `Secure` cookie is checked on the first real login after cutover.
+- [x] `tailscale serve` sends `X-Forwarded-Proto: https` and the original host (2026-12-17 smoke test: same-origin POST reached auth with 401; foreign and `http://` origins got 403). The `Secure` cookie was confirmed on the first real login after cutover.
 
 ## Proposed follow-ups (not in this feature)
 - Move receipt images to local storage (`RECEIPT_STORAGE_PROVIDER=local`, a volume on the server) and copy over existing blobs.
@@ -81,3 +81,9 @@ Server steps are done by the owner with guidance; repo steps are one commit each
 5. Repo: `pipeline.yml` deploy job on `release`: version choice, GHCR, tag, Tailscale, SSH deploy, rollback input [SH5, SH7]; owner creates the `release` branch from `main` and protects it (PRs only, tests must pass)
 6. Server: cutover from Neon with the row-count check; backup timer [SH8, SH9]
 7. Repo: `docs/self-hosting.md` runbook, `GITHUB_CICD.md`, AGENTS.md [SH10]
+
+## Verification (2026-12-17)
+- SH5, SH6: first release `v0.2.1` ran test, build, GHCR push, Tailscale, SSH deploy and tag; the deploy key is refused for `latest` and `bash -i`; `deploy` can't run other commands through sudo.
+- SH8: Azure stopped, Neon dumped and restored with exit 0; row counts equal on all 30 tables; Alembic `027_expense_groups`; real login and receipt images checked.
+- SH9: first backup 1.4 MB; restore into `restore_test` succeeded; timer active (weekly).
+- Not yet exercised: SH7 rollback, SH4 test from a shared account and from outside the tailnet.

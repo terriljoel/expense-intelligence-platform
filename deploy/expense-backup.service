@@ -1,0 +1,9 @@
+# Runs /usr/local/sbin/expense-backup (deploy/backup.sh). Spec SH9.
+[Unit]
+Description=Expense Intelligence database backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/expense-backup
