@@ -12,6 +12,8 @@ services:
     env_file: [db.env]
     volumes:
       # Postgres 18 keeps its data in 18/docker below this mount point.
+      # The host folder must belong to uid 70 (postgres in the alpine image):
+      #   sudo install -d -m 700 -o 70 -g 70 /var/lib/expense-intelligence/pgdata
       - /var/lib/expense-intelligence/pgdata:/var/lib/postgresql
     # No ports: only the app reaches the database, over the compose network.
     healthcheck:
