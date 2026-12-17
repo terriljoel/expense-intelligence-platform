@@ -14,6 +14,28 @@ computer. Images stay in private local storage, OCR runs through local
 Tesseract, and detected values are always shown for review before a draft is
 created.
 
+## Hosting
+
+Until December 2026 the app ran on Azure. The API was on a free-tier App
+Service, the images were in Azure Container Registry, and the database was on
+Neon's free tier. The registry was the one paid part, at about €5 a month. The
+free tiers were also slow: the App Service and Neon both go to sleep when
+nobody is using them, so the first page after a break could take tens of
+seconds to load.
+
+So I moved it to my home server. It's an OpenMediaVault machine that runs the
+app and PostgreSQL 18 in Docker. There's no monthly bill, and pages open in
+well under a second because nothing has to wake up first. The server is only
+reachable over Tailscale, which also provides the HTTPS certificate; no port
+is open to the internet. Receipt images and OCR still go to Azure Blob storage
+and Azure Document Intelligence for now.
+
+Releases go through a `release` branch. When a pull request from `main` is
+merged into `release`, GitHub Actions runs the tests, builds the image, joins
+the tailnet and deploys to the server. Merging into `main` only runs the
+tests. The database is backed up once a week. Server setup, rollbacks and
+restoring a backup are described in [docs/self-hosting.md](docs/self-hosting.md).
+
 ## Start the application
 
 Run these commands from the project root.
@@ -175,9 +197,9 @@ Member removal deactivates access and revokes that household's sessions.
 Historical receipts, income, payments, and audit records remain visible with
 the original person's display name.
 
-Phone access currently uses plain HTTP on the private Wi-Fi network. Do not
-expose port 8000 to the public internet. Before internet deployment, add HTTPS,
-set `SESSION_COOKIE_SECURE=true`, and add login rate limiting.
+In this local setup the phone uses plain HTTP on the private Wi-Fi network, so
+don't expose port 8000 to the internet. The hosted version gets HTTPS from
+Tailscale and sets `SESSION_COOKIE_SECURE=true` (see [Hosting](#hosting)).
 
 ## Run checks
 
