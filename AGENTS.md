@@ -61,7 +61,7 @@
 - Files sync via Nextcloud and may get CRLF on disk. `.gitattributes` stores text with LF, so git ignores CRLF-only differences. Don't commit CRLF, and don't remove `.gitattributes`.
 - Login lockout: the login route **returns** its 401/429 responses rather than raising them, because raising rolls back the request transaction and would discard the recorded failure. `tests/test_login_lockout.py::test_failures_are_committed_through_the_real_request_session` guards this. Adding a table means updating the expected lists in `tests/test_models.py`.
 - OCR via Tesseract needs the system binary (`TESSERACT_COMMAND`). Azure OCR needs the endpoint and key in `.env`.
-- CI deploys to Azure (and runs Neon migrations) only for a release tag `vX.Y.Z` or a manual "Run workflow" on `main`. Merging to `main` runs the tests only. Pushing a release tag is a production action.
+- Production is self-hosted on `server-nazareth` (Tailscale only; `docs/self-hosting.md`). CI deploys only when a commit lands on the protected `release` branch (a `main` → `release` PR; version from a `vX.Y.Z` in the PR title, else a patch bump) or on a manual "Run workflow" with an existing version (rollback). Merging to `main` runs the tests only. Merging into `release` is a production action. Receipt images and OCR still use Azure.
 
 ## Definition of done
 - ruff check passes; pytest is green with Postgres; no new mypy errors in touched files versus `docs/baseline.md`.
