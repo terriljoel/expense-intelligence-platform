@@ -1,21 +1,32 @@
 name: Test and deploy
 
+# main is the development branch: pull requests and pushes run the tests only.
+# A push to release (merging a main -> release pull request) tests, builds,
+# deploys to server-nazareth and tags the version. A manual run with a
+# version redeploys that existing image (rollback). Spec: specs/self-hosting.
 on:
   pull_request:
   push:
-    branches: [main]
-    tags: ["v*.*.*"]
+    branches: [main, release]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Existing release to redeploy, e.g. v0.2.1 (rollback)"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
   group: expense-intelligence-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a release half way through a deploy.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/release' }}
 
 jobs:
   test:
+    # A rollback redeploys an image that was tested when it was released.
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -64,81 +75,118 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: docker build --file apps/api/Dockerfile --tag expense-intelligence:test .
 
-  # Production deploys only on a release tag (v1.2.3) or a manual run on main.
-  # Merging a pull request into main runs the tests but does not deploy.
   deploy:
-    if: >-
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: test
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'push' && github.ref == 'refs/heads/release' && needs.test.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && needs.test.result == 'skipped')
+      )
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     permissions:
-      contents: read
-      id-token: write
-    env:
-      DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-      IMAGE_REPOSITORY: ${{ vars.ACR_LOGIN_SERVER }}/${{ vars.ACR_REPOSITORY }}
+      contents: write   # push the release tag
+      packages: write   # push the image to GHCR
     steps:
       - uses: actions/checkout@v4
-
-      - name: Sign in to Azure with GitHub OIDC
-        uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          fetch-depth: 0   # all tags, to choose the next version
 
-      - name: Sign in to Azure Container Registry
-        run: az acr login --name "${{ vars.ACR_NAME }}"
-
-      - name: Select immutable image version
-        id: image
+      - name: Choose the version
+        id: version
         shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-              echo "Invalid release tag: $GITHUB_REF_NAME (expected v1.2.3)" >&2
-              exit 1
-            }
-            version="$GITHUB_REF_NAME"
+          semver='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          latest=$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1)
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            version="$INPUT_VERSION"
+            [[ "$version" =~ $semver ]] || { echo "::error::Version must look like v1.2.3, got '$version'"; exit 1; }
+            git rev-parse -q --verify "refs/tags/$version" >/dev/null \
+              || { echo "::error::$version was never released"; exit 1; }
+            build=false
           else
-            version="sha-${GITHUB_SHA::12}"
+            # The release pull request title may name the version (Release v1.3.0).
+            version=$(grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' <<<"$COMMIT_MESSAGE" | head -n 1 || true)
+            if [[ -z "$version" ]]; then
+              [[ -n "$latest" ]] || { echo "::error::No earlier tag; name the version in the PR title"; exit 1; }
+              IFS=. read -r major minor patch <<<"${latest#v}"
+              version="v$major.$minor.$((patch + 1))"
+            fi
+            if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+              echo "::error::$version is already released; name a new version in the PR title"; exit 1
+            fi
+            if [[ -n "$latest" && "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n 1)" != "$version" ]]; then
+              echo "::error::$version is not newer than $latest"; exit 1
+            fi
+            build=true
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "name=${IMAGE_REPOSITORY}:$version" >> "$GITHUB_OUTPUT"
-          echo "Deploying ${IMAGE_REPOSITORY}:$version"
+          owner=$(tr '[:upper:]' '[:lower:]' <<<"$GITHUB_REPOSITORY_OWNER")
+          {
+            echo "version=$version"
+            echo "build=$build"
+            echo "image=ghcr.io/$owner/expense-intelligence:$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version: $version (build: $build)"
+
+      - name: Sign in to GitHub Container Registry
+        if: steps.version.outputs.build == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push application image
+        if: steps.version.outputs.build == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/api/Dockerfile
           push: true
-          tags: ${{ steps.image.outputs.name }}
+          tags: ${{ steps.version.outputs.image }}
           labels: |
-            org.opencontainers.image.version=${{ steps.image.outputs.version }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
-      - uses: actions/setup-python@v5
+      - name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: |
-            apps/api/requirements.lock.txt
-            apps/api/requirements-dev.txt
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ vars.DEPLOY_HOST }}
 
-      - name: Install migration dependencies
-        working-directory: apps/api
-        run: python -m pip install -r requirements.lock.txt
+      - name: Deploy to server-nazareth
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+          # The server's authorized_keys forces this key to run expense-deploy.
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "deploy@$DEPLOY_HOST" "$VERSION"
 
-      - name: Apply pending migrations to Neon
-        working-directory: apps/api
-        run: python -m alembic upgrade head
-
-      - name: Deploy image to Azure Web App
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
-          images: ${{ steps.image.outputs.name }}
+      - name: Tag the release
+        if: steps.version.outputs.build == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$VERSION" -m "Release $VERSION" "$GITHUB_SHA"
+          git push origin "$VERSION"
