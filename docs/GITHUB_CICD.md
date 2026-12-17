@@ -9,7 +9,7 @@ pull request and every push to `main` and `release`. Only `release` deploys:
 | push to `release` (merging a `main` → `release` PR) | tests, then build, push to GHCR, deploy to server-nazareth, git tag |
 | **Run workflow** with a `version` | redeploys that existing release without building (rollback) |
 
-Server side and day-to-day operation: `docs/self-hosting.md`.
+How the whole flow works: `docs/DEPLOYMENT.md`. Server side and day-to-day operation: `docs/self-hosting.md`.
 
 ## Versions
 
