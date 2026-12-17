@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Nightly database backup of Expense Intelligence on this server.
+# Weekly database backup of Expense Intelligence on this server.
 # Spec: specs/self-hosting/spec.md (SH9).
 #
 # Installed root-owned as /usr/local/sbin/expense-backup and run by
-# expense-backup.timer at 02:30. Writes a pg_dump custom-format archive to
+# expense-backup.timer on Sundays at 02:30. Writes a pg_dump custom-format archive to
 # BACKUP_DIR (on the HDD, a different disk from the live data), checks that
 # pg_restore can read it, and keeps the newest KEEP_BACKUPS archives.
 set -euo pipefail
@@ -33,7 +33,7 @@ db pg_restore --list <"$tmp" >/dev/null || die "the new dump is not readable"
 mv "$tmp" "$out"
 log "wrote $(du -h "$out" | cut -f1)"
 
-# Keep the newest KEEP_BACKUPS nightly archives; other files are left alone.
+# Keep the newest KEEP_BACKUPS archives; other files are left alone.
 find "$BACKUP_DIR" -maxdepth 1 -type f -name 'expense-*.dump' | sort -r \
   | tail -n +"$((KEEP_BACKUPS + 1))" | while read -r old; do
     log "removing $old"

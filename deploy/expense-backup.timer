@@ -1,9 +1,9 @@
-# Nightly at 02:30; Persistent runs a missed backup after the server starts.
+# Weekly, Sunday 02:30; Persistent runs a missed backup after the server starts.
 [Unit]
-Description=Nightly Expense Intelligence database backup
+Description=Weekly Expense Intelligence database backup
 
 [Timer]
-OnCalendar=*-*-* 02:30:00
+OnCalendar=Sun *-*-* 02:30:00
 Persistent=true
 
 [Install]
