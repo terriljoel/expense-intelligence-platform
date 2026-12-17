@@ -1,18 +1,70 @@
 # Expense Intelligence Platform
 
-A local-first income and expense tracker built with FastAPI and PostgreSQL.
-FastAPI serves both the JSON API and a small phone-friendly web interface, so
-there is no separate Node.js frontend to install or run.
+A household income and expense tracker. You photograph a receipt, the app reads
+it, and once you've checked the values it becomes an expense with its line
+items. Several people can share a household, split bills and see who owes whom.
 
-The web interface supports receipts, receipt items, payments, reconciliation,
-approval, income entries, merchants, payment methods, household invitations,
-and a simple household balance. Dashboard totals currently summarize the
-default EUR currency.
+It's built with FastAPI and PostgreSQL. FastAPI also serves the phone-friendly
+web interface, so there is no separate frontend to install or run.
 
-Receipt images can be captured directly from a phone camera or selected from a
-computer. Images stay in private local storage, OCR runs through local
-Tesseract, and detected values are always shown for review before a draft is
-created.
+## Features
+
+### Receipts and OCR
+
+Take a photo with the phone camera or upload a JPEG, PNG or WebP image. OCR runs
+either locally with Tesseract or through Azure Document Intelligence, and
+suggests the merchant, date, total and line items. Nothing is saved until you
+have reviewed it, and OCR never approves a receipt on its own. Discounts printed
+under an item ("Rabatt 0,50-") become negative lines, so the receipt still adds
+up. Uploading the same photo twice is refused, and receipt images are never
+served as public files.
+
+After that, a receipt goes through a short workflow: correct the items, record
+how it was paid, reconcile it with the payment and approve it. Every change
+goes into an audit log.
+
+### Households
+
+A household is the shared space for receipts and income. The owner invites
+people with a link and makes them a member or an admin. One account can belong
+to several households and switch between them from the header. Payment methods
+belong to a person, not to the household.
+
+Income is recorded next to expenses, with its own categories. Rent, utilities
+and other regular bills can be set up once as recurring expenses.
+
+### Splitting bills
+
+Any receipt line can be split between people. The app keeps a running balance
+of who owes whom and records paybacks until everyone is even. Someone who
+doesn't use the app can be added as a guest and split with like any member.
+
+Two households can also be linked. You can then split a receipt with a person
+from the other household: both sides see what is owed, either side can record
+the payback, and each person's share counts in their own household's spending.
+
+### Groups
+
+A group collects the bills of a trip, an event or a shared flat, even when its
+people come from different households. It shows one balance per person across
+all of the group's bills, and the fewest payments that settle them. Group bills
+are added from the Receipts page, scanned or typed in like any other receipt.
+
+### Dashboard
+
+Monthly income, spending and balance, the year so far, and spending per person,
+starting with your own. Totals currently use the default currency, EUR.
+
+### Product intelligence (in progress)
+
+The app tries to work out what each receipt line actually is. `JA H-MILCH 3.5 1L`
+becomes a specific Ja! product in the family "Milk" and the category "Dairy".
+It checks names your household has confirmed before, looks up barcodes in Open
+Food Facts (from a photo of the barcode, which isn't stored) and searches the
+Open Food Facts index by text. An optional step can ask a GitHub Models AI model
+to rank the candidates. Strong matches are applied automatically; weaker ones
+wait for you to confirm them, with the source of each suggestion shown. This
+part is still being built. Details: [docs/PRODUCT_INTELLIGENCE.md](docs/PRODUCT_INTELLIGENCE.md).
 
 ## Hosting
 
