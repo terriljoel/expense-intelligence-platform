@@ -63,7 +63,7 @@ Production runs on the Azure Web App free tier with the database on Neon's free 
 ## Open questions
 - [x] Neon's Postgres major version: 18.7 (answered 2026-12-17).
 - [x] Tailnet: `tailbc5159.ts.net` (answered 2026-12-17).
-- [ ] Does `tailscale serve` send `X-Forwarded-Proto: https`? Checked in the first smoke test (SH3). — owner: Claude
+- [x] `tailscale serve` sends `X-Forwarded-Proto: https` and the original host (2026-12-17 smoke test: same-origin POST reached auth with 401; foreign and `http://` origins got 403). The `Secure` cookie is checked on the first real login after cutover.
 
 ## Proposed follow-ups (not in this feature)
 - Move receipt images to local storage (`RECEIPT_STORAGE_PROVIDER=local`, a volume on the server) and copy over existing blobs.
