@@ -31,7 +31,7 @@ trap cleanup EXIT
 cleanup
 docker run --name "$TEST_CONTAINER" \
   -e POSTGRES_DB=expense_test -e POSTGRES_USER=expense_test -e POSTGRES_PASSWORD=expense_test \
-  -p 54329:5432 -d postgres:16-alpine >/dev/null
+  -p 54329:5432 -d postgres:18-alpine >/dev/null
 
 echo "Waiting for PostgreSQL..."
 for _ in $(seq 1 30); do

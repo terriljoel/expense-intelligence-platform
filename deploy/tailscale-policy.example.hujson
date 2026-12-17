@@ -1,0 +1,30 @@
+// Example tailnet policy for the self-hosted app (spec SH4, SH6).
+// Paste into the Tailscale admin console > Access controls, adapt, and use
+// "Preview rules" to check each case before saving. Replaces the default
+// allow-all policy, so keep the first rule or your own devices lose access.
+{
+  "hosts": {
+    // server-nazareth's Tailscale address (tailscale ip -4).
+    "server-nazareth": "100.112.110.21",
+  },
+
+  "tagOwners": {
+    // Ephemeral GitHub Actions runners join with this tag (OAuth client).
+    "tag:ci": ["autogroup:admin"],
+  },
+
+  "acls": [
+    // Your own logged-in devices: everything, as before.
+    {"action": "accept", "src": ["autogroup:member"], "dst": ["*:*"]},
+
+    // People you share server-nazareth with: the app over HTTPS only.
+    {"action": "accept", "src": ["autogroup:shared"], "dst": ["server-nazareth:443"]},
+
+    // CI runners: SSH to the server only, for deploy.sh.
+    {"action": "accept", "src": ["tag:ci"], "dst": ["server-nazareth:22"]},
+  ],
+
+  "tests": [
+    {"src": "tag:ci", "accept": ["server-nazareth:22"], "deny": ["server-nazareth:443", "server-nazareth:5432"]},
+  ],
+}

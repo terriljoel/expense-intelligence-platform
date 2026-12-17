@@ -1,0 +1,50 @@
+# Production stack for server-nazareth (OMV). Paste this file into
+# Services > Compose > Files as the stack "expense-intelligence".
+# app.env and db.env live next to it on the server (see the *.env.example files).
+# deploy.sh tags each release as expense-intelligence:current, so this file
+# never changes per release. Spec: specs/self-hosting/spec.md (SH1, SH2).
+name: expense-intelligence
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    env_file: [db.env]
+    volumes:
+      # Postgres 18 keeps its data in 18/docker below this mount point.
+      # The host folder must belong to uid 70 (postgres in the alpine image):
+      #   sudo install -d -m 700 -o 70 -g 70 /var/lib/expense-intelligence/pgdata
+      - /var/lib/expense-intelligence/pgdata:/var/lib/postgresql
+    # No ports: only the app reaches the database, over the compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: expense-intelligence:current
+    pull_policy: never
+    restart: unless-stopped
+    env_file: [app.env]
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Localhost only; tailscale serve puts HTTPS in front of it.
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+networks:
+  default:
+    # A fixed name, so deploy.sh can run migrations on the same network.
+    name: expense-intelligence

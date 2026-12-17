@@ -7,7 +7,7 @@
 
 ## Stack (pinned)
 - Python 3.11 (Dockerfile and CI). The local env is conda `expense-intelligence`, created from conda-forge.
-- FastAPI 0.139.2 · SQLAlchemy 2.0.51 · Alembic 1.18.5 · psycopg 3.3.4 · pydantic-settings 2.14.2 · PostgreSQL 16
+- FastAPI 0.139.2 · SQLAlchemy 2.0.51 · Alembic 1.18.5 · psycopg 3.3.4 · pydantic-settings 2.14.2 · PostgreSQL 18 (CI, tests and production; local-dev `docker-compose.yml` is still 16)
 - Packages: pip. `apps/api/requirements.txt` holds the runtime direct deps (exact pins, hand-edited). `requirements-dev.txt` holds the test, lint and doc tools. `requirements.lock.txt` is the **generated** full runtime set used by Docker and CI; never hand-edit it.
 - Frontend: plain JS and CSS in `apps/api/app/static`. There is no Node toolchain.
 
