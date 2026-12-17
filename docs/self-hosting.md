@@ -1,8 +1,30 @@
 # Self-hosting runbook (server-nazareth)
 
-Production runs on the owner's OpenMediaVault server, reachable only over
+Production runs on my OpenMediaVault server, reachable only over
 Tailscale at **https://server-nazareth.tailbc5159.ts.net**. Decisions and
 requirements: `specs/self-hosting/spec.md` (SH1–SH11).
+
+## Why it is self-hosted
+
+Until December 2026 the app ran on Azure. The API was on a free-tier App
+Service, the images were in Azure Container Registry, and the database was on
+Neon's free tier. The registry was the one paid part, at about €5 a month. The
+free tiers were also slow: the App Service and Neon both go to sleep when
+nobody is using them, so the first page after a break could take tens of
+seconds to load.
+
+So I moved it to my home server. It's an OpenMediaVault machine that runs the
+app and PostgreSQL 18 in Docker. There's no monthly bill, and pages open in
+well under a second because nothing has to wake up first. The server is only
+reachable over Tailscale, which also provides the HTTPS certificate; no port
+is open to the internet. Receipt images and OCR still go to Azure Blob storage
+and Azure Document Intelligence for now.
+
+Releases go through a `release` branch. When a pull request from `main` is
+merged into `release`, GitHub Actions runs the tests, builds the image, joins
+the tailnet and deploys to the server. Merging into `main` only runs the
+tests. The database is backed up once a week. The rest of this document is the
+runbook: server setup, releases, rollbacks and restoring a backup.
 
 ## What runs where
 
