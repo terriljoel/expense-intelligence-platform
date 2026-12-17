@@ -69,7 +69,8 @@ part is still being built. Details: [docs/PRODUCT_INTELLIGENCE.md](docs/PRODUCT_
 ## Hosting
 
 The live version runs on my home server and is only reachable over Tailscale.
-Why it moved off Azure, and how releases and backups work, is in
+How a change gets there is explained in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Why it moved off Azure, and how the server and its backups are run, is in
 [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Start the application

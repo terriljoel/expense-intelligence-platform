@@ -50,6 +50,8 @@ BK=/srv/dev-disk-by-uuid-1d3df319-1067-45ba-9149-60c7dcfb44b7/db_backups
 
 ## Releasing
 
+The full flow is explained in `docs/DEPLOYMENT.md`; the short version:
+
 1. Merge feature PRs into `main` (tests only).
 2. Open a PR from `main` into `release`. Put `vX.Y.Z` in the title to pick the
    version; without one, the latest tag's patch number goes up by one.
